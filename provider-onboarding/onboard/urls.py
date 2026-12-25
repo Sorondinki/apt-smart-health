@@ -10,3 +10,9 @@ urlpatterns += [path('patient/register/',h.register,name='patient_register'),pat
 
 from . import verification as k
 urlpatterns += [path("provider/verification/",k.overview,name="provider_verification"),path("provider/evidence/<str:kind>/",k.upload,name="provider_evidence"),path("office/evidence/<int:pk>/",k.download,name="office_evidence")]
+
+from . import operations as o
+urlpatterns += [path('operations/team/',o.team,name='operations_team'),path('operations/team/<int:pk>/status/',o.member_status,name='operations_member_status'),path('operations/invites/<int:pk>/cancel/',o.cancel_invite,name='operations_cancel_invite'),path('team/accept/',o.accept,name='operations_accept'),path('operations/mfa/',o.mfa,name='operations_mfa'),path('operations/workspace/',o.workspace,name='operations_workspace'),path('operations/communications/',o.communications,name='operations_communications'),path('operations/communications/<uuid:uid>/action/',o.meeting_action,name='operations_meeting_action')]
+from . import conferencing as g
+urlpatterns += [path('operations/conferences/',g.index,name='operations_conferences'),path('operations/conferences/<uuid:uid>/decision/',g.decision),path('operations/conferences/<uuid:uid>/room/',g.room),path('operations/conferences/<uuid:uid>/start/',g.start),path('operations/conferences/<uuid:uid>/events/',g.events),path('operations/conferences/<uuid:uid>/signal/',g.signal),path('operations/conferences/<uuid:uid>/stop/',g.stop),path('conference.js',g.js)]
+urlpatterns += [path('office/provider-invite/',o.provider_invite,name='operations_provider_invite')]

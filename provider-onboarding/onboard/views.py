@@ -73,9 +73,15 @@ def verified_device(user,code):
         if accepted: return accepted
     return None
 def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,office_link=office_allowed(request),**ctx))
+def workspace_url(request):
+    if request.user.is_authenticated:
+        from .operations import member_for
+        if member_for(request.user):return '/operations/workspace/'
+        if PatientProfile.objects.filter(user=request.user).exists():return '/patient/dashboard/'
+    return '/workspace/'
 def home(request):
     from .care import provider_intake,patient_intake,clinical_open
-    return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=provider_intake(),patient_intake=patient_intake(),clinical=clinical_open(),office_link=office_allowed(request),workspace_url='/patient/dashboard/' if request.user.is_authenticated and PatientProfile.objects.filter(user=request.user).exists() else '/workspace/'))
+    return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=provider_intake(),patient_intake=patient_intake(),clinical=clinical_open(),office_link=office_allowed(request),workspace_url=workspace_url(request)))
 def privacy(request): return screen(request,'Privacy & patient protection',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
@@ -126,6 +132,8 @@ def signin(request):
                 request.session.cycle_key()
                 request.session['pending_office']={'id':u.pk,'hash':u.get_session_auth_hash(),'expires':int(timezone.now().timestamp())+300}
                 return redirect('office_mfa')
+            from .operations import member_for
+            if not u.is_staff and member_for(u):login(request,u);return redirect('operations_mfa')
             if not u.is_staff and PatientProfile.objects.filter(user=u).exists(): login(request,u); return redirect('patient_dashboard')
             if not u.is_staff and Provider.objects.filter(user=u).exclude(status='revoked').exists(): login(request,u); return redirect('workspace')
             f.add_error(None,'Unable to sign in.')
@@ -164,7 +172,8 @@ def office_login(request):
 def workspace(request):
     p=Provider.objects.filter(user=request.user).exclude(status='revoked').first()
     if not p: return HttpResponseForbidden('Access denied')
-    return screen(request,'Your provider workspace',provider=p)
+    from .operations import facility_for
+    return screen(request,'Your provider workspace',provider=p,facility_access=bool(facility_for(request.user)))
 def office_allowed(request): return owner_account(request.user) and request.user.is_verified()
 @require_http_methods(['GET'])
 def office(request):
@@ -172,16 +181,30 @@ def office(request):
     from .verification import ready
     from .models import ProviderEvidence
     from django.db.models import Prefetch
-    providers=list(Provider.objects.select_related('user').prefetch_related(Prefetch('providerevidence_set',queryset=ProviderEvidence.objects.defer('encrypted'))).order_by('-created')[:100])
+    from django.core.paginator import Paginator
+    role=request.GET.get('role','');status=request.GET.get('status','');query=request.GET.get('q','').strip()[:100]
+    qs=Provider.objects.select_related('user').prefetch_related(Prefetch('providerevidence_set',queryset=ProviderEvidence.objects.defer('encrypted'))).order_by('-created')
+    if role in dict(ROLES):qs=qs.filter(role=role)
+    if status in ('pending','approved','revoked'):qs=qs.filter(status=status)
+    if query:qs=qs.filter(Q(label__icontains=query)|Q(user__email__icontains=query))
+    provider_page=Paginator(qs,30).get_page(request.GET.get('page'));providers=list(provider_page.object_list)
     for provider in providers:provider.evidence_ready=ready(provider)
-    return screen(request,'Provider review office',providers=providers,is_office=True)
+    from .operations import directory_context
+    return screen(request,'Managing Director · Command Center',providers=providers,is_office=True,hq=directory_context(),provider_page=provider_page,provider_roles=ROLES,role_filter=role,status_filter=status,search_filter=query)
 @require_POST
 def review(request,pk):
     if not office_allowed(request): return HttpResponseForbidden('Office MFA required')
     decision=request.POST.get('decision');
-    if decision not in ('approved','revoked'): return HttpResponseForbidden('Unknown review decision')
+    if decision not in ('approved','revoked','reopen'): return HttpResponseForbidden('Unknown review decision')
     with transaction.atomic():
         p=get_object_or_404(Provider,pk=pk)
+        if decision=='reopen':
+            if p.status!='revoked':return HttpResponseForbidden('Not a revoked account')
+            Provider.objects.filter(pk=pk,status='revoked').update(status='pending')
+            from .models import ClinicalCredential
+            ClinicalCredential.objects.filter(provider=p).exclude(status='revoked').update(status='pending',verified_by=None,verified_at=None)
+            ReviewEvent.objects.create(provider=p,reviewer=request.user,action='reopen')
+            return redirect('office')
         if p.status=='revoked': return HttpResponseForbidden('Revoked account')
         if decision=='approved':
             from .verification import ready
@@ -197,7 +220,7 @@ def forgot(request):
     if request.method=='POST' and f.is_valid():
         email=f.cleaned_data['email'].strip().lower()
         if rate(request,'reset',email,True) and (settings.RESEND_KEY or not settings.PUBLIC):
-            u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False),username=email,is_staff=False,is_active=True).first()
+            u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False)|Q(teammember__status='active'),username=email,is_staff=False,is_active=True).first()
             if u:
                 try: send_secure_link(email,'reset',settings.ORIGIN+'/reset/?'+urlencode({'id':u.pk,'token':default_token_generator.make_token(u)}))
                 except (OSError,ValueError,RuntimeError): logging.getLogger(__name__).warning('Password recovery delivery unavailable')
@@ -207,7 +230,7 @@ def forgot(request):
 def reset(request):
     src=request.POST if request.method=='POST' else request.GET
     uid=src.get('id',''); token=src.get('token','')
-    u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False),pk=int(uid),is_staff=False,is_active=True).first() if uid.isdecimal() and len(uid)<12 else None
+    u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False)|Q(teammember__status='active'),pk=int(uid),is_staff=False,is_active=True).first() if uid.isdecimal() and len(uid)<12 else None
     if not u or not default_token_generator.check_token(u,token): return screen(request,'Link unavailable',notice='Request a new password recovery link.')
     form=SetPasswordForm(u,request.POST or None)
     if request.method=='POST' and form.is_valid():

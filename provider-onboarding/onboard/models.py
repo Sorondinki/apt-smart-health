@@ -36,6 +36,7 @@ class ConsultationRoom(models.Model):
     expires=models.DateTimeField(db_index=True)
     ended=models.BooleanField(default=False)
     appointment=models.OneToOneField('Appointment',null=True,blank=True,on_delete=models.CASCADE)
+    operations_meeting=models.OneToOneField('OperationsMeeting',null=True,blank=True,on_delete=models.CASCADE)
 
 class ConsultationSignal(models.Model):
     room=models.ForeignKey(ConsultationRoom,on_delete=models.CASCADE)
@@ -93,3 +94,68 @@ class ProviderEvidence(models.Model):
     submitted=models.DateTimeField(auto_now=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['provider','kind'],name='provider_unique_evidence_kind')]
+
+TEAM_ROLES=[('md_staff','MD Office staff'),('field_agent','APT official field agent'),('facility_admin','Facility administrator'),('reception','Reception'),('doctor_staff','Doctor (facility team)'),('nurse','Nursing'),('laboratory','Laboratory'),('pharmacy','Pharmacy'),('finance','Finance')]
+class TeamMember(models.Model):
+    user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    provider=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.PROTECT,related_name='team_members')
+    name=models.CharField(max_length=100)
+    role=models.CharField(max_length=20,choices=TEAM_ROLES)
+    location=models.CharField(max_length=100,blank=True)
+    status=models.CharField(max_length=12,choices=[('active','Active'),('suspended','Suspended'),('archived','Archived')],default='active')
+    created=models.DateTimeField(auto_now_add=True)
+
+class TeamInvitation(models.Model):
+    email=models.EmailField(unique=True,max_length=150)
+    provider=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.PROTECT)
+    issued_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    name=models.CharField(max_length=100)
+    role=models.CharField(max_length=20,choices=TEAM_ROLES)
+    location=models.CharField(max_length=100,blank=True)
+    digest=models.CharField(max_length=64,unique=True)
+    expires=models.DateTimeField()
+    state=models.CharField(max_length=12,choices=[('pending','Pending'),('claimed','Claimed'),('cancelled','Cancelled')],default='pending')
+    created=models.DateTimeField(auto_now_add=True)
+
+class OperationsAudit(models.Model):
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    provider=models.ForeignKey(Provider,null=True,on_delete=models.PROTECT)
+    event=models.CharField(max_length=40)
+    target=models.CharField(max_length=64)
+    timestamp=models.DateTimeField(auto_now_add=True)
+
+class OperationsMeeting(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    host=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='health_meetings_hosted')
+    guest=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,related_name='health_meetings_invited')
+    status=models.CharField(max_length=12,choices=[('pending','Invitation sent'),('accepted','Accepted'),('declined','Declined'),('ended','Ended')],default='pending')
+    created=models.DateTimeField(auto_now_add=True)
+    expires=models.DateTimeField(db_index=True)
+
+class OperationsConference(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    owner=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    expires=models.DateTimeField(db_index=True)
+    ended=models.BooleanField(default=False)
+    created=models.DateTimeField(auto_now_add=True)
+
+class ConferenceParticipant(models.Model):
+    conference=models.ForeignKey(OperationsConference,on_delete=models.CASCADE)
+    user=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    status=models.CharField(max_length=12,choices=[('invited','Invited'),('accepted','Accepted'),('declined','Declined'),('left','Left')],default='invited')
+    epoch=models.PositiveIntegerField(default=0)
+    ready=models.BooleanField(default=False)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['conference','user'],name='unique_operations_conference_member')]
+
+class ConferenceSignal(models.Model):
+    conference=models.ForeignKey(OperationsConference,on_delete=models.CASCADE)
+    sender=models.ForeignKey(ConferenceParticipant,on_delete=models.CASCADE,related_name='conference_signals_sent')
+    receiver=models.ForeignKey(ConferenceParticipant,on_delete=models.CASCADE,related_name='conference_signals_received')
+    sender_epoch=models.PositiveIntegerField()
+    receiver_epoch=models.PositiveIntegerField()
+    kind=models.CharField(max_length=8)
+    payload=models.JSONField(default=dict)
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes=[models.Index(fields=['receiver','id'])]

@@ -22,6 +22,9 @@ def current(request):
     try: room=ConsultationRoom.objects.filter(room_id=uuid.UUID(room_id),expires__gt=timezone.now()).first()
     except (ValueError,TypeError): return None,None
     if not room or not getattr(room,role+'_claimed'):return None,None
+    if room.operations_meeting_id:
+        from .operations import meeting_scope
+        if meeting_scope(request,room.operations_meeting)!=role:return None,None
     if room.appointment_id:
         from .care import clinical_open,doctor_ready,scope
         a=room.appointment
@@ -56,7 +59,7 @@ def join(request):
             token=code_hash(form.cleaned_data['code']); now=timezone.now()
             with transaction.atomic():
                 for role in ROLES:
-                    room=ConsultationRoom.objects.filter(**{role+'_code':token,role+'_claimed':False},appointment__isnull=True,ended=False,expires__gt=now).first()
+                    room=ConsultationRoom.objects.filter(**{role+'_code':token,role+'_claimed':False},appointment__isnull=True,operations_meeting__isnull=True,ended=False,expires__gt=now).first()
                     if room and ConsultationRoom.objects.filter(pk=room.pk,**{role+'_claimed':False},ended=False,expires__gt=now).update(**{role+'_claimed':True})==1:
                         request.session.cycle_key()
                         request.session['consult_room']=str(room.room_id);request.session['consult_role']=role
@@ -67,6 +70,7 @@ def join(request):
 def room(request):
     r,role=current(request)
     if not r: return redirect('patient') if request.user.is_authenticated else redirect('consult_join')
+    if r.ended and r.operations_meeting_id:return redirect('operations_communications')
     if r.ended and r.appointment_id:return redirect('patient_dashboard' if role=='patient' else 'doctor_dashboard')
     if r.ended: return render(request,'consultation_join.html',context(request,form=JoinForm(),notice='This private rehearsal has ended. Ask the Office for a new code.'))
     request.consultation_media=True
@@ -75,7 +79,7 @@ def room(request):
         user=f'{int(r.expires.timestamp())}:{r.room_id}:{role}'
         password=base64.b64encode(hmac.new(settings.HEALTH_TURN_SECRET.encode(),user.encode(),hashlib.sha1).digest()).decode()
         ice=[{'urls':[f'turn:{settings.HEALTH_TURN_HOST}:3478?transport=udp',f'turn:{settings.HEALTH_TURN_HOST}:3478?transport=tcp'],'username':user,'credential':password}]
-    return render(request,'consultation_room.html',context(request,role=role,expires=r.expires,clinical=bool(r.appointment_id),rtc_config={'iceServers':ice,'iceTransportPolicy':'relay' if settings.HEALTH_TURN_SECRET else 'all'}))
+    return render(request,'consultation_room.html',context(request,role=role,expires=r.expires,clinical=bool(r.appointment_id),operations=bool(r.operations_meeting_id),rtc_config={'iceServers':ice,'iceTransportPolicy':'relay' if settings.HEALTH_TURN_SECRET else 'all'}))
 @require_GET
 def events(request):
     r,role=current(request)
@@ -108,6 +112,9 @@ def signal(request):
         if room.ended or room.expires<=timezone.now():return JsonResponse({'error':'Room unavailable'},status=403)
         if kind=='hangup':
             room.ended=True;room.save(update_fields=['ended'])
+            if room.operations_meeting_id:
+                from .models import OperationsMeeting
+                OperationsMeeting.objects.filter(pk=room.operations_meeting_id).update(status='ended')
             ConsultationSignal.objects.filter(room=room).delete()
             return JsonResponse({'ended':True})
         if ConsultationSignal.objects.filter(room=room).count()>=300:return JsonResponse({'error':'Signal limit'},status=429)
