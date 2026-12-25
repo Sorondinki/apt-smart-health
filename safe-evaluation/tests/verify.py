@@ -19,10 +19,19 @@ with sync_playwright() as p:
  for w in [320,390,800,1440]:
   page=b.new_page(viewport={'width':w,'height':900});errors=[]
   page.on('pageerror',lambda e: errors.append(str(e)))
-  for path in ['','workspace/','telemedicine/','login/','doctor/','patient/','subscription/']:
+  for path in ['','workspace/','telemedicine/','login/','doctor/','patient/','subscription/','register/']:
    page.goto(url+'/'+path)
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(w,path)
    if path in ['login/','doctor/','patient/','subscription/']:assert page.get_by_text('Live account, payment and clinical data entry',exact=False).is_visible() and page.locator('input').count()==0
+  page.goto(url+'/register/')
+  assert page.get_by_role('button',name='Private / independent doctor',exact=False).count()==1
+  page.get_by_role('button',name='Private / independent doctor',exact=False).click()
+  assert page.get_by_role('heading',name='Private / independent doctor',exact=True).count()==2
+  assert 'Private%20%2F%20independent%20doctor' in page.get_by_role('link',name='Request secure onboarding',exact=False).get_attribute('href')
+  assert page.get_by_role('link',name='Explore sample workspace').get_attribute('href')=='/workspace/?role=clinician'
+  page.get_by_role('button',name='Pharmacy',exact=False).click()
+  assert page.get_by_role('link',name='Explore sample workspace').get_attribute('href')=='/workspace/?role=diagnostics'
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
   page.goto(url+'/workspace/?role=clinician');assert page.get_by_role('heading',name='Clinician console').is_visible()
   page.get_by_role('button',name='Facility finance').click();assert page.get_by_text('Not connected',exact=True).is_visible()
   page.goto(url+'/');assert page.get_by_role('heading',name='Connected care. Confident operations.').is_visible()
