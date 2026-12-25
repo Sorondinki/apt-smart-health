@@ -46,13 +46,23 @@ ed0c9edd5aef9d35f9b2890466d3baa9be6d605de1eefd7b23ce1115fa02dec5  onboard/manage
 c97086aae47caa37e1883bd836b22a64fe69a2f99b30fa9b2fbc3885a65c20ff  requirements-verification.txt
 NEW
 )
-python3 - "$db" <<'CHECK'
-import sqlite3,sys
-c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)
-if c.execute("SELECT COUNT(*) FROM onboard_consultationroom WHERE ended=0 AND expires > CURRENT_TIMESTAMP").fetchone()[0]:
-    raise SystemExit("STOP: active consultation room; close it before upgrading")
-print("No active consultation rooms.")
+wait_for_rooms(){
+python3 - "$db" "${1:-0}" <<'CHECK'
+import sqlite3,sys,time
+deadline=time.monotonic()+int(sys.argv[2])
+while True:
+    with sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True,timeout=10) as c:
+        count=c.execute("SELECT COUNT(*) FROM onboard_consultationroom WHERE ended=0 AND expires > CURRENT_TIMESTAMP").fetchone()[0]
+    if not count:
+        print("No active consultation rooms.",flush=True)
+        break
+    if time.monotonic()>=deadline:
+        raise SystemExit("STOP: a consultation room is still open; no service changes")
+    print("Waiting for existing consultation rooms to close or expire.",flush=True)
+    time.sleep(min(30,max(1,deadline-time.monotonic())))
 CHECK
+}
+wait_for_rooms 2100
 # Only new, pinned binary dependencies in this dedicated venv.
 "$r/venv/bin/pip" install --disable-pip-version-check --only-binary=:all: --require-hashes -r "$src/requirements-verification.txt"
 "$r/venv/bin/pip" check
@@ -96,6 +106,7 @@ s=s[:m.start()]+block+'\n'+s[m.start():]
 Path(sys.argv[2]).write_text(s)
 NGINX
 for f in "${oldfiles[@]}"; do mkdir -p "$t/$(dirname "$f")"; cp -p "$r/$f" "$t/$f"; done
+wait_for_rooms 0
 changed=yes
 for f in "${oldfiles[@]}" "${newfiles[@]}"; do install -m 644 "$src/$f" "$r/$f.new"; mv -f "$r/$f.new" "$r/$f"; done
 systemctl restart "$s"
