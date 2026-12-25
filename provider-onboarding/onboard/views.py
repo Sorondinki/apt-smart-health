@@ -22,7 +22,7 @@ class AccessHeaders:
     def __init__(self,get_response): self.get_response=get_response
     def __call__(self,r):
         if r.META.get('REMOTE_ADDR') not in ('127.0.0.1','::1') or (not settings.PUBLIC and any(k in r.META for k in ('HTTP_X_FORWARDED_FOR','HTTP_FORWARDED','HTTP_X_FORWARDED_HOST','HTTP_X_FORWARDED_PROTO','HTTP_X_REAL_IP'))): return HttpResponseForbidden('Local upstream only')
-        response=self.get_response(r); response['Cache-Control']='no-store'; response['Content-Security-Policy']="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"; response['Permissions-Policy']='camera=(), microphone=(), geolocation=()'; return response
+        response=self.get_response(r); response['Cache-Control']='no-store'; response['Content-Security-Policy']="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"; response['Permissions-Policy']='camera=(self), microphone=(self), geolocation=()' if getattr(r,'consultation_media',False) else 'camera=(), microphone=(), geolocation=()'; return response
 
 def digest(raw): return hashlib.sha256(raw.encode()).hexdigest()
 def rate(request,action,email='',mail=False):
@@ -74,7 +74,7 @@ def verified_device(user,code):
     return None
 def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,office_link=office_allowed(request),**ctx))
 def home(request): return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=settings.SIGNUPS_OPEN,office_link=office_allowed(request)))
-def privacy(request): return screen(request,'Provider onboarding privacy notice',privacy=True)
+def privacy(request): return screen(request,'Privacy & patient protection',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
     if not settings.SIGNUPS_OPEN: return screen(request,'Registration is not open yet.',notice='Provider onboarding opens after the required checks. No information is collected.')

@@ -23,3 +23,24 @@ class RateBucket(models.Model):
     key=models.CharField(max_length=64,unique=True)
     expires=models.DateTimeField(db_index=True)
     count=models.PositiveIntegerField(default=0)
+
+class ConsultationRoom(models.Model):
+    # Fictional rehearsal only. No patient/provider identity, diagnosis or recordings.
+    room_id=models.UUIDField(unique=True,editable=False)
+    owner=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    patient_code=models.CharField(max_length=64,unique=True)
+    doctor_code=models.CharField(max_length=64,unique=True)
+    patient_claimed=models.BooleanField(default=False)
+    doctor_claimed=models.BooleanField(default=False)
+    created=models.DateTimeField(auto_now_add=True)
+    expires=models.DateTimeField(db_index=True)
+    ended=models.BooleanField(default=False)
+
+class ConsultationSignal(models.Model):
+    room=models.ForeignKey(ConsultationRoom,on_delete=models.CASCADE)
+    sender=models.CharField(max_length=8,choices=[('patient','Patient'),('doctor','Doctor')])
+    kind=models.CharField(max_length=8)
+    payload=models.JSONField(default=dict)
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes=[models.Index(fields=['room','id'])]
