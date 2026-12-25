@@ -10,12 +10,20 @@ async function send(kind,payload={}){
 }
 function close(message){ended=true;pc?.close();if(local)local.getTracks().forEach(t=>t.stop());by('local').srcObject=null;by('remote').srcObject=null;for(const id of ['start','mute','camera','audio','end'])by(id).disabled=true;state(message)}
 async function flush(){while(pending.length)await pc.addIceCandidate(pending.shift())}
+async function completeIce(){
+ if(pc.iceGatheringState==='complete')return;
+ await new Promise(resolve=>{
+  let timer; const finish=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',check);resolve()};
+  const check=()=>{if(pc.iceGatheringState==='complete')finish()};
+  pc.addEventListener('icegatheringstatechange',check);timer=setTimeout(finish,12000);check();
+ });
+}
 async function maybeOffer(){
  if(role!=='doctor'||!started||!peerReady||offered||ended)return;
  offered=true;
- const offer=await pc.createOffer();await pc.setLocalDescription(offer);await send('offer',{type:offer.type,sdp:offer.sdp});
+ const offer=await pc.createOffer();await pc.setLocalDescription(offer);await completeIce();const desc=pc.localDescription;await send('offer',{type:desc.type,sdp:desc.sdp});
 }
-async function acceptOffer(p){await pc.setRemoteDescription(p);await flush();const answer=await pc.createAnswer();await pc.setLocalDescription(answer);await send('answer',{type:answer.type,sdp:answer.sdp})}
+async function acceptOffer(p){await pc.setRemoteDescription(p);await flush();const answer=await pc.createAnswer();await pc.setLocalDescription(answer);await completeIce();const desc=pc.localDescription;await send('answer',{type:desc.type,sdp:desc.sdp})}
 async function processEvent(e){
  if(e.kind==='ready'){peerReady=true;await maybeOffer();return}
  if(e.kind==='offer'&&role==='patient'){if(started)await acceptOffer(e.payload);else deferredOffer=e.payload;return}

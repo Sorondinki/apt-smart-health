@@ -46,7 +46,7 @@ f94f4695a12ce29b2ecc3e868cb0a404f68bc3a87e1056d3c6810101bd46e048  onboard/templa
 5224f7f2dacbf4283fde7df98b4fa79eabf97c24c4c6470be6d9abc5b0a78622  onboard/templates/consultation_codes.html
 ba9fee4a16750a5eb1bcb3a465453c3826cb0b7d57c863a3a9c5a9694d3efbe2  onboard/templates/consultation_join.html
 e66c61b89229cca22177ab945d349c2b887fd358c4b63072451f368d13f7a252  onboard/templates/consultation_room.html
-a2ab65706d9906a621b81351d6b4c9fa874d1c0f10909915321a2d49640497bc  static/consultation.js
+48a7e4b7a382c5e0baaecd8e8ae798e16e25d82d7abb7538766c50b816e75d00  static/consultation.js
 NEW
 HEALTH_ONBOARD_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" HEALTH_ONBOARD_MODE=local HEALTH_SIGNUPS_OPEN=0 HEALTH_ONBOARD_DB=:memory: "$r/venv/bin/python" manage.py test --verbosity 1
 )
