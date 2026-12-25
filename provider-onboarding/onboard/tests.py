@@ -62,7 +62,7 @@ class PublicContractTests(TestCase):
     def test_public_home_closed(self):
         c=Client(HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
         h=c.get('/'); self.assertContains(h,'One platform. Six provider pathways.')
-        self.assertContains(h,'Registration is not yet open.')
+        self.assertContains(h,'Provider intake is currently paused.')
         self.assertNotContains(h,'Office access'); self.assertNotContains(h,'/office/login/')
         self.assertContains(c.get('/register/'),'Registration is not open yet')
         self.assertContains(c.get('/healthz'),'APT HEALTH ONBOARDING OK')

@@ -7,3 +7,5 @@ form{max-width:510px}form p{display:grid;gap:8px;margin-bottom:20px}form label{f
 
 
 .consultation-callout{margin-top:20px}.invite-code{width:100%;font:clamp(.75rem,1.6vw,1rem) monospace;margin-top:8px;padding:13px;border:1px solid var(--border);border-radius:9px;background:#eaf4ef;overflow-wrap:anywhere}.video-tile video{aspect-ratio:16/10;object-fit:contain}.video-tile{min-height:180px}.feature a{color:var(--teal);font-weight:750}.consultation-callout a:not(.button){text-decoration:underline}
+
+.appointment-card{margin-top:15px}.appointment-card form{max-width:100%}.feature>span:last-child{padding-top:10px}.nav form button{margin-top:0}

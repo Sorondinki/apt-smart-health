@@ -35,6 +35,7 @@ class ConsultationRoom(models.Model):
     created=models.DateTimeField(auto_now_add=True)
     expires=models.DateTimeField(db_index=True)
     ended=models.BooleanField(default=False)
+    appointment=models.OneToOneField('Appointment',null=True,blank=True,on_delete=models.CASCADE)
 
 class ConsultationSignal(models.Model):
     room=models.ForeignKey(ConsultationRoom,on_delete=models.CASCADE)
@@ -44,3 +45,40 @@ class ConsultationSignal(models.Model):
     created=models.DateTimeField(auto_now_add=True)
     class Meta:
         indexes=[models.Index(fields=['room','id'])]
+
+class CareControl(models.Model):
+    provider_intake=models.BooleanField(default=False)
+    patient_intake=models.BooleanField(default=False)
+    clinical_video=models.BooleanField(default=False)
+    changed=models.DateTimeField(auto_now=True)
+
+class PatientEnrollment(models.Model):
+    email=models.EmailField(unique=True,max_length=150)
+    name=models.CharField(max_length=80)
+    digest=models.CharField(max_length=64,unique=True)
+    expires=models.DateTimeField(db_index=True)
+
+class PatientProfile(models.Model):
+    user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    name=models.CharField(max_length=80)
+    created=models.DateTimeField(auto_now_add=True)
+    consent_version=models.CharField(max_length=30)
+
+class ClinicalCredential(models.Model):
+    provider=models.OneToOneField(Provider,on_delete=models.PROTECT)
+    name=models.CharField(max_length=100)
+    specialty=models.CharField(max_length=80)
+    registration_ref=models.CharField(max_length=80)
+    license_expires=models.DateField()
+    status=models.CharField(max_length=12,choices=[('pending','Pending credentials review'),('verified','Verified by Office'),('revoked','Revoked')],default='pending')
+    verified_by=models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.PROTECT)
+    verified_at=models.DateTimeField(null=True)
+    updated=models.DateTimeField(auto_now=True)
+
+class Appointment(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    patient=models.ForeignKey(PatientProfile,on_delete=models.PROTECT)
+    doctor=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT)
+    starts=models.DateTimeField(db_index=True)
+    status=models.CharField(max_length=12,choices=[('requested','Requested'),('accepted','Accepted'),('declined','Declined'),('cancelled','Cancelled'),('completed','Completed')],default='requested')
+    created=models.DateTimeField(auto_now_add=True)

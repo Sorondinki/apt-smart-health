@@ -10,12 +10,12 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.tokens import default_token_generator
 from django_otp import login as otp_login, devices_for_user, verify_token
 from django.db import transaction, IntegrityError, DatabaseError
-from django.db.models import F
+from django.db.models import F,Q
 from django.http import HttpResponse,HttpResponseForbidden
 from django.shortcuts import render,redirect,get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods,require_POST
-from .models import Application,Provider,RateBucket,ReviewEvent,ROLES
+from .models import Application,Provider,RateBucket,ReviewEvent,ROLES,PatientProfile
 from .mail import send_secure_link
 User=get_user_model()
 class AccessHeaders:
@@ -73,11 +73,14 @@ def verified_device(user,code):
         if accepted: return accepted
     return None
 def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,office_link=office_allowed(request),**ctx))
-def home(request): return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=settings.SIGNUPS_OPEN,office_link=office_allowed(request)))
+def home(request):
+    from .care import provider_intake,patient_intake,clinical_open
+    return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=provider_intake(),patient_intake=patient_intake(),clinical=clinical_open(),office_link=office_allowed(request),workspace_url='/patient/dashboard/' if request.user.is_authenticated and PatientProfile.objects.filter(user=request.user).exists() else '/workspace/'))
 def privacy(request): return screen(request,'Privacy & patient protection',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
-    if not settings.SIGNUPS_OPEN: return screen(request,'Registration is not open yet.',notice='Provider onboarding opens after the required checks. No information is collected.')
+    from .care import provider_intake
+    if not provider_intake(): return screen(request,'Registration is not open yet.',notice='Provider registration is paused. Please check again when APT opens intake.')
     f=Apply(request.POST or None)
     if request.method=='POST' and f.is_valid():
         email=f.cleaned_data['email']
@@ -123,6 +126,7 @@ def signin(request):
                 request.session.cycle_key()
                 request.session['pending_office']={'id':u.pk,'hash':u.get_session_auth_hash(),'expires':int(timezone.now().timestamp())+300}
                 return redirect('office_mfa')
+            if not u.is_staff and PatientProfile.objects.filter(user=u).exists(): login(request,u); return redirect('patient_dashboard')
             if not u.is_staff and Provider.objects.filter(user=u).exclude(status='revoked').exists(): login(request,u); return redirect('workspace')
             f.add_error(None,'Unable to sign in.')
     return screen(request,'Sign in to APT Smart Health',form=f,action='Sign in',forgot=True)
@@ -184,17 +188,17 @@ def forgot(request):
     if request.method=='POST' and f.is_valid():
         email=f.cleaned_data['email'].strip().lower()
         if rate(request,'reset',email,True) and (settings.RESEND_KEY or not settings.PUBLIC):
-            u=User.objects.filter(username=email,is_staff=False,is_active=True,provider__status__in=['pending','approved']).first()
+            u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False),username=email,is_staff=False,is_active=True).first()
             if u:
                 try: send_secure_link(email,'reset',settings.ORIGIN+'/reset/?'+urlencode({'id':u.pk,'token':default_token_generator.make_token(u)}))
                 except (OSError,ValueError,RuntimeError): logging.getLogger(__name__).warning('Password recovery delivery unavailable')
         return screen(request,'Check your email',notice='If an eligible account exists, password recovery instructions will arrive.')
-    return screen(request,'Recover provider access',form=f,action='Send recovery link')
+    return screen(request,'Recover account access',form=f,action='Send recovery link')
 @require_http_methods(['GET','POST'])
 def reset(request):
     src=request.POST if request.method=='POST' else request.GET
     uid=src.get('id',''); token=src.get('token','')
-    u=User.objects.filter(pk=int(uid),is_staff=False,is_active=True,provider__status__in=['pending','approved']).first() if uid.isdecimal() and len(uid)<12 else None
+    u=User.objects.filter(Q(provider__status__in=['pending','approved'])|Q(patientprofile__isnull=False),pk=int(uid),is_staff=False,is_active=True).first() if uid.isdecimal() and len(uid)<12 else None
     if not u or not default_token_generator.check_token(u,token): return screen(request,'Link unavailable',notice='Request a new password recovery link.')
     form=SetPasswordForm(u,request.POST or None)
     if request.method=='POST' and form.is_valid():

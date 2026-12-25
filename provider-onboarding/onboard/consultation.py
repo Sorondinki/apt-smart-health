@@ -9,18 +9,24 @@ from django.http import HttpResponse,JsonResponse,HttpResponseForbidden
 from django.shortcuts import render,redirect
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods,require_POST,require_GET
-from .models import ConsultationRoom,ConsultationSignal
+from .models import ConsultationRoom,ConsultationSignal,PatientEnrollment
 from .views import office_allowed,rate
 ROLES=('patient','doctor')
 def code_hash(value):return hashlib.sha256(value.encode()).hexdigest()
 def cleanup():
     ConsultationRoom.objects.filter(expires__lte=timezone.now()).delete()
+    PatientEnrollment.objects.filter(expires__lte=timezone.now()).delete()
 def current(request):
     room_id=request.session.get('consult_room'); role=request.session.get('consult_role')
     if role not in ROLES or not isinstance(room_id,str): return None,None
     try: room=ConsultationRoom.objects.filter(room_id=uuid.UUID(room_id),expires__gt=timezone.now()).first()
     except (ValueError,TypeError): return None,None
-    return (room,role) if room and getattr(room,role+'_claimed') else (None,None)
+    if not room or not getattr(room,role+'_claimed'):return None,None
+    if room.appointment_id:
+        from .care import clinical_open,doctor_ready,scope
+        a=room.appointment
+        if not clinical_open() or a.status!='accepted' or not doctor_ready(a.doctor) or scope(request,a)!=role:return None,None
+    return room,role
 def context(request,**extra):
     return dict(office_link=office_allowed(request),public=settings.PUBLIC,**extra)
 @require_GET
@@ -50,7 +56,7 @@ def join(request):
             token=code_hash(form.cleaned_data['code']); now=timezone.now()
             with transaction.atomic():
                 for role in ROLES:
-                    room=ConsultationRoom.objects.filter(**{role+'_code':token,role+'_claimed':False},ended=False,expires__gt=now).first()
+                    room=ConsultationRoom.objects.filter(**{role+'_code':token,role+'_claimed':False},appointment__isnull=True,ended=False,expires__gt=now).first()
                     if room and ConsultationRoom.objects.filter(pk=room.pk,**{role+'_claimed':False},ended=False,expires__gt=now).update(**{role+'_claimed':True})==1:
                         request.session.cycle_key()
                         request.session['consult_room']=str(room.room_id);request.session['consult_role']=role
@@ -60,7 +66,8 @@ def join(request):
 @require_GET
 def room(request):
     r,role=current(request)
-    if not r: return redirect('consult_join')
+    if not r: return redirect('patient') if request.user.is_authenticated else redirect('consult_join')
+    if r.ended and r.appointment_id:return redirect('patient_dashboard' if role=='patient' else 'doctor_dashboard')
     if r.ended: return render(request,'consultation_join.html',context(request,form=JoinForm(),notice='This private rehearsal has ended. Ask the Office for a new code.'))
     request.consultation_media=True
     ice=[{'urls':'stun:stun.l.google.com:19302'}]
@@ -68,7 +75,7 @@ def room(request):
         user=f'{int(r.expires.timestamp())}:{r.room_id}:{role}'
         password=base64.b64encode(hmac.new(settings.HEALTH_TURN_SECRET.encode(),user.encode(),hashlib.sha1).digest()).decode()
         ice=[{'urls':[f'turn:{settings.HEALTH_TURN_HOST}:3478?transport=udp',f'turn:{settings.HEALTH_TURN_HOST}:3478?transport=tcp'],'username':user,'credential':password}]
-    return render(request,'consultation_room.html',context(request,role=role,expires=r.expires,rtc_config={'iceServers':ice,'iceTransportPolicy':'relay' if settings.HEALTH_TURN_SECRET else 'all'}))
+    return render(request,'consultation_room.html',context(request,role=role,expires=r.expires,clinical=bool(r.appointment_id),rtc_config={'iceServers':ice,'iceTransportPolicy':'relay' if settings.HEALTH_TURN_SECRET else 'all'}))
 @require_GET
 def events(request):
     r,role=current(request)
