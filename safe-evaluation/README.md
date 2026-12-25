@@ -1,0 +1,3 @@
+# APT Smart Health evaluation release
+
+Standalone public files in `public/`. This release is a responsive institutional demonstration and video connectivity lab, not a clinical system. No patient data, account signup or payments are enabled. The legacy source remains unchanged. Use a separate staged document root and preserve the original release before deployment. Run `python tests/verify.py` with a configured Chromium path; use `REAL_PEER_TEST=1` to test a direct peer connection on a suitable trusted networking environment. Clinical activation requires separate authorization, operational, privacy and connectivity approval.
