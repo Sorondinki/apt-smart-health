@@ -8,8 +8,15 @@ unit=/etc/systemd/system/apt-smart-health-pilot.service
 service=apt-smart-health-pilot.service
 port=46184
 [[ $(id -u) == 0 ]] || { echo 'STOP: root console required'; exit 1; }
-for cmd in python3 systemctl systemd-analyze curl ss awk; do command -v "$cmd" >/dev/null || { echo "STOP: missing $cmd"; exit 1; }; done
-[[ ! -e "$base" && ! -e "$unit" && ! -e /var/lib/apt-smart-health-pilot ]] || { echo 'STOP: existing Health pilot; inspect before upgrading'; exit 1; }
+for cmd in python3 systemctl systemd-analyze curl ss awk cmp sha256sum; do command -v "$cmd" >/dev/null || { echo "STOP: missing $cmd"; exit 1; }; done
+[[ ! -e "$unit" && ! -e /var/lib/apt-smart-health-pilot ]] || { echo 'STOP: existing Health pilot service or data; inspect before upgrading'; exit 1; }
+if [[ -e "$base" ]]; then
+  # Only archive the exact failed pre-ensurepip installation; no existing service or database.
+  [[ -d "$base" && ! -L "$base" && -f "$base/venv/pyvenv.cfg" && ! -e "$base/service.env" && ! -e "$base/pilot.sqlite3" ]] || { echo 'STOP: existing installation cannot be safely identified'; exit 1; }
+  cmp -s "$base/manage.py" "$src/manage.py" && cmp -s "$base/requirements.txt" "$src/requirements.txt" || { echo 'STOP: existing source mismatch'; exit 1; }
+  mv -T -- "$base" "${base}-incomplete-$(date +%s)"
+  echo 'Archived incomplete installation for diagnosis'
+fi
 [[ -z $(ss -H -ltn "sport = :$port") ]] || { echo 'STOP: pilot port occupied'; exit 1; }
 [[ $(awk '/MemAvailable:/{print $2}' /proc/meminfo) -ge 1048576 ]] || { echo 'STOP: less than 1GiB available RAM'; exit 1; }
 [[ $(df -Pk / | awk 'NR==2{print $4}') -ge 4194304 ]] || { echo 'STOP: less than 4GiB available disk'; exit 1; }
@@ -18,8 +25,17 @@ for cmd in python3 systemctl systemd-analyze curl ss awk; do command -v "$cmd" >
 install -d -m 755 "$base"
 cp -R -- "$src/healthpilot" "$src/static" "$src/manage.py" "$src/requirements.txt" "$base/"
 chmod -R a+rX "$base"
-python3 -m venv "$base/venv" || { echo 'STOP: Python venv unavailable; no other service modified'; exit 1; }
-"$base/venv/bin/pip" install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r "$base/requirements.txt"
+# Ubuntu can provide venv without ensurepip. Bootstrap an exact, hash-verified
+# pip wheel in temporary storage; do not install anything system-wide.
+python3 -m venv --without-pip "$base/venv"
+wheel_dir=$(mktemp -d)
+trap 'rm -rf -- "$wheel_dir"' EXIT
+wheel="$wheel_dir/pip-26.3.1-py3-none-any.whl"
+curl -fLsS --retry 2 --max-time 60 --proto '=https' --proto-redir '=https' 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl' -o "$wheel"
+printf '%s  %s\n' '5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb' "$wheel" | sha256sum -c -
+PYTHONPATH="$wheel" "$base/venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r "$base/requirements.txt"
+rm -rf -- "$wheel_dir"
+trap - EXIT
 chmod -R a+rX "$base/venv"
 python3 -c 'import secrets; print("HEALTH_PILOT_SECRET="+secrets.token_urlsafe(64))' > "$base/service.env"
 chmod 600 "$base/service.env"
@@ -40,7 +56,7 @@ Environment=HEALTH_PILOT_DB=/var/lib/apt-smart-health-pilot/pilot.sqlite3
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
 ExecStartPre=/opt/apt-smart-health-pilot/venv/bin/python manage.py migrate --noinput
-ExecStart=/opt/apt-smart-health-pilot/venv/bin/gunicorn --bind 127.0.0.1:46184 --workers 1 --threads 2 --timeout 30 healthpilot.wsgi:application
+ExecStart=/opt/apt-smart-health-pilot/venv/bin/python -m gunicorn --bind 127.0.0.1:46184 --workers 1 --threads 2 --timeout 30 healthpilot.wsgi:application
 Restart=on-failure
 RestartSec=5
 MemoryMax=288M
