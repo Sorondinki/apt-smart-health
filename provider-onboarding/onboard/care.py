@@ -26,10 +26,12 @@ def patient_intake():return controls().patient_intake
 def clinical_open():
     return bool(controls().clinical_video and settings.HEALTH_TURN_SECRET)
 def doctor_valid(c):
-    return bool(c and c.status=='verified' and c.license_expires>=timezone.localdate() and c.provider.status=='approved' and c.provider.role=='doctor' and c.provider.user.is_active)
+    from .verification import valid
+    return bool(c and valid(c.provider) and c.status=='verified' and c.license_expires>=timezone.localdate() and c.provider.status=='approved' and c.provider.role=='doctor' and c.provider.user.is_active)
 def doctor_ready(c):return doctor_valid(c) and TOTPDevice.objects.filter(user=c.provider.user,confirmed=True).exists()
 def doctors():
-    return ClinicalCredential.objects.select_related('provider__user').filter(status='verified',license_expires__gte=timezone.localdate(),provider__status='approved',provider__role='doctor',provider__user__is_active=True,provider__user__totpdevice__confirmed=True).distinct().order_by('name')
+    qs=ClinicalCredential.objects.select_related('provider__user').filter(status='verified',license_expires__gte=timezone.localdate(),provider__status='approved',provider__role='doctor',provider__user__is_active=True,provider__user__totpdevice__confirmed=True).distinct().order_by('name')
+    return [c for c in qs if doctor_valid(c)]
 def template(request,name,**ctx):
     return render(request,name,dict(office_link=office_allowed(request),public=settings.PUBLIC,**ctx))
 def patient(request):
@@ -104,6 +106,11 @@ def credential(request):
     if request.method=='POST' and f.is_valid():
         if f.cleaned_data['license_expires']<timezone.localdate():f.add_error('license_expires','Enter an unexpired licence.')
         else:
+            from .verification import valid
+            from .models import ProviderEvidence
+            if not valid(provider) or not ProviderEvidence.objects.filter(provider=provider,kind='licence',expires=f.cleaned_data['license_expires']).exists() or not ProviderEvidence.objects.filter(provider=provider,kind='professional',reference=f.cleaned_data['registration_ref']).exists():
+                f.add_error(None,'Complete current KYC evidence first; your registration reference and licence expiry must match the verified evidence.')
+                return template(request,'care_form.html',title='Professional credentials',form=f,button='Submit for review')
             with transaction.atomic():
                 c=f.save(commit=False);c.provider=provider;c.status='pending';c.verified_by=None;c.verified_at=None;c.save()
             return redirect('doctor_dashboard')
@@ -115,7 +122,7 @@ def doctor_dashboard(request):
     if not provider:return HttpResponseForbidden('Doctor access required')
     c=doctor_for(request)
     if doctor_valid(c) and not request.user.is_verified():return redirect('doctor_mfa')
-    apps=Appointment.objects.filter(doctor=c).select_related('patient').order_by('-starts')[:50] if c else []
+    apps=Appointment.objects.filter(doctor=c).select_related('patient').order_by('-starts')[:50] if c and doctor_valid(c) and request.user.is_verified() else []
     return template(request,'care_dashboard.html',doctor=c,provider=provider,appointments=apps,clinical=clinical_open() and doctor_valid(c))
 class Book(forms.Form):
     starts=forms.DateTimeField(label='Preferred consultation date and time (WAT)',widget=forms.DateTimeInput(attrs={'type':'datetime-local','step':'1800'},format='%Y-%m-%dT%H:%M'))
@@ -181,18 +188,19 @@ def office_controls(request):
         elif action=='pause_clinical':
             c.clinical_video=False;c.save(update_fields=['clinical_video','changed'])
         elif action=='open_clinical':
-            if not settings.HEALTH_TURN_SECRET or not doctors().exists() or request.POST.get('ready')!='yes':return HttpResponseForbidden('Relay, independently verified doctor and readiness confirmation required.')
+            if not settings.HEALTH_TURN_SECRET or not doctors() or request.POST.get('ready')!='yes':return render(request,'care_office.html',dict(public=settings.PUBLIC,office_link=True,control=controls(),relay=bool(settings.HEALTH_TURN_SECRET),has_doctor=bool(doctors()),credentials=ClinicalCredential.objects.select_related('provider').order_by('-updated')[:100],notice='Complete provider KYC/KYB and verify a doctor first. Patient and provider registration can be opened independently.'),status=403)
             c.clinical_video=True;c.save(update_fields=['clinical_video','changed'])
         else:return HttpResponseForbidden('Unknown control')
         return redirect('care_office')
-    return template(request,'care_office.html',control=controls(),relay=bool(settings.HEALTH_TURN_SECRET),credentials=ClinicalCredential.objects.select_related('provider').order_by('-updated')[:100])
+    return template(request,'care_office.html',control=controls(),relay=bool(settings.HEALTH_TURN_SECRET),has_doctor=bool(doctors()),credentials=ClinicalCredential.objects.select_related('provider').order_by('-updated')[:100])
 @require_POST
 def licence_review(request,pk):
+    from .verification import valid as provider_verification_valid
     if not office_allowed(request):return HttpResponseForbidden('Office MFA required')
     c=get_object_or_404(ClinicalCredential.objects.select_related('provider'),pk=pk)
     if request.POST.get('decision')=='revoke':
         c.status='revoked';c.save(update_fields=['status'])
-    elif request.POST.get('decision')=='verify' and ReviewLicence(request.POST).is_valid() and c.status=='pending' and c.license_expires>=timezone.localdate() and c.provider.status=='approved' and c.provider.role=='doctor':
+    elif request.POST.get('decision')=='verify' and ReviewLicence(request.POST).is_valid() and c.status=='pending' and c.license_expires>=timezone.localdate() and c.provider.status=='approved' and c.provider.role=='doctor' and provider_verification_valid(c.provider):
         c.status='verified';c.verified_by=request.user;c.verified_at=timezone.now();c.save(update_fields=['status','verified_by','verified_at'])
     else:return HttpResponseForbidden('Independent licence check required')
     return redirect('care_office')

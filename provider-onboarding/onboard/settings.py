@@ -30,3 +30,7 @@ EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'; OTP_TOTP_ISSUER='
 HEALTH_TURN_SECRET=os.environ.get('HEALTH_TURN_SECRET','')
 if HEALTH_TURN_SECRET and len(HEALTH_TURN_SECRET)<32: raise RuntimeError('TURN secret too short')
 HEALTH_TURN_HOST='64.227.14.127'
+
+# Nginx permits 600 KiB only for the authenticated evidence endpoint.
+FILE_UPLOAD_MAX_MEMORY_SIZE=600*1024
+DATA_UPLOAD_MAX_NUMBER_FILES=1

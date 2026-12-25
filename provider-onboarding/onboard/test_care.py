@@ -39,6 +39,8 @@ class CareTests(TestCase):
         provider=Provider.objects.create(user=doc,label='Test clinic doctor',role='doctor',status='approved')
         doctor=Client();doctor.force_login(doc)
         future=(timezone.localdate()+timedelta(days=365)).isoformat()
+        from .test_verification import fixture_evidence
+        fixture_evidence(provider)
         self.assertEqual(doctor.post('/doctor/credentials/',{'name':'Dr Test','specialty':'General medicine','registration_ref':'FIXTURE','license_expires':future}).status_code,302)
         c=ClinicalCredential.objects.get(provider=provider)
         self.assertNotContains(Client().get('/patient/'),'Dr Test')

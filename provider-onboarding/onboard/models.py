@@ -82,3 +82,14 @@ class Appointment(models.Model):
     starts=models.DateTimeField(db_index=True)
     status=models.CharField(max_length=12,choices=[('requested','Requested'),('accepted','Accepted'),('declined','Declined'),('cancelled','Cancelled'),('completed','Completed')],default='requested')
     created=models.DateTimeField(auto_now_add=True)
+
+class ProviderEvidence(models.Model):
+    provider=models.ForeignKey(Provider,on_delete=models.CASCADE)
+    kind=models.CharField(max_length=20)
+    issuer=models.CharField(max_length=100)
+    reference=models.CharField(max_length=100)
+    expires=models.DateField(null=True,blank=True)
+    encrypted=models.BinaryField(default=b'',editable=False)
+    submitted=models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['provider','kind'],name='provider_unique_evidence_kind')]

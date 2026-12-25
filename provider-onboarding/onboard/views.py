@@ -169,7 +169,12 @@ def office_allowed(request): return owner_account(request.user) and request.user
 @require_http_methods(['GET'])
 def office(request):
     if not office_allowed(request): return redirect('login') if not request.user.is_authenticated else HttpResponseForbidden('Office MFA required')
-    return screen(request,'Provider review office',providers=Provider.objects.select_related('user').order_by('-created')[:100],is_office=True)
+    from .verification import ready
+    from .models import ProviderEvidence
+    from django.db.models import Prefetch
+    providers=list(Provider.objects.select_related('user').prefetch_related(Prefetch('providerevidence_set',queryset=ProviderEvidence.objects.defer('encrypted'))).order_by('-created')[:100])
+    for provider in providers:provider.evidence_ready=ready(provider)
+    return screen(request,'Provider review office',providers=providers,is_office=True)
 @require_POST
 def review(request,pk):
     if not office_allowed(request): return HttpResponseForbidden('Office MFA required')
@@ -178,6 +183,10 @@ def review(request,pk):
     with transaction.atomic():
         p=get_object_or_404(Provider,pk=pk)
         if p.status=='revoked': return HttpResponseForbidden('Revoked account')
+        if decision=='approved':
+            from .verification import ready
+            if not ready(p) or request.POST.get('confirmed')!='yes':
+                return screen(request,'Verification incomplete',notice='Review all required evidence and confirm independent checks before approval.')
         if Provider.objects.filter(pk=pk,status=p.status).update(status=decision)==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
     return redirect('office')
 @require_POST

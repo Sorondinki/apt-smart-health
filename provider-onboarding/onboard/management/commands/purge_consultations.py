@@ -4,4 +4,6 @@ class Command(BaseCommand):
     help='Remove expired private connectivity rehearsal rooms and ephemeral signalling records.'
     def handle(self,*args,**kwargs):
         cleanup()
+        from onboard.verification import purge_evidence
+        purge_evidence()
         self.stdout.write('Expired private consultation rooms purged.')

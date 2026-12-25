@@ -36,7 +36,9 @@ class SignupTests(TestCase):
         web=Client(); web.force_login(staff); self.assertEqual(web.get('/office/').status_code,403); web.logout()
         otp=f'{TOTP(d.bin_key,d.step,d.t0,d.digits,d.drift).token():06d}'
         r=web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}); self.assertEqual(r.status_code,302); self.assertContains(web.get('/office/'),email)
-        self.assertEqual(web.post(f'/office/review/{p.pk}/',{'decision':'approved'}).status_code,302); p.refresh_from_db(); self.assertEqual(p.status,'approved'); self.assertTrue(ReviewEvent.objects.filter(provider=p,reviewer=staff,action='approved').exists()); self.assertContains(c.get('/workspace/'),'Onboarding accepted'); web.logout(); self.assertEqual(web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}).status_code,200)
+        from .test_verification import fixture_evidence
+        self.assertContains(web.post(f'/office/review/{p.pk}/',{'decision':'approved'}),'Verification incomplete'); fixture_evidence(p)
+        self.assertEqual(web.post(f'/office/review/{p.pk}/',{'decision':'approved','confirmed':'yes'}).status_code,302); p.refresh_from_db(); self.assertEqual(p.status,'approved'); self.assertTrue(ReviewEvent.objects.filter(provider=p,reviewer=staff,action='approved').exists()); self.assertContains(c.get('/workspace/'),'Onboarding accepted'); web.logout(); self.assertEqual(web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}).status_code,200)
     def test_closed_and_csrf(self):
         with override_settings(SIGNUPS_OPEN=False): self.assertContains(Client().get('/register/'),'Registration is not open yet')
         self.assertEqual(Client(enforce_csrf_checks=True).post('/register/').status_code,403)
