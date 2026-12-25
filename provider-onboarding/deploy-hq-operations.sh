@@ -26,6 +26,7 @@ if [[ ! -e "$r/onboard/verification.py" ]]; then
  git -C "$k" fetch -q --depth=1 https://github.com/Sorondinki/apt-smart-health.git "$h"
  [[ $(git -C "$k" rev-parse FETCH_HEAD) == "$h" ]]
  git -C "$k" archive FETCH_HEAD provider-onboarding | tar -xf - -C "$k"
+ install -m 644 "$src/deploy-provider-verification.sh" "$k/provider-onboarding/deploy-provider-verification.sh"
  /bin/bash "$k/provider-onboarding/deploy-provider-verification.sh"
  rm -rf -- "$k"
 fi
@@ -88,7 +89,7 @@ while True:
 CHECK
 }
 wait_for_rooms 2100
-"$r/venv/bin/pip" check
+"$r/venv/bin/python" -c 'import cryptography,cffi,pycparser; from importlib.metadata import version; assert version("cryptography")=="50.0.0" and version("cffi")=="2.1.1" and version("pycparser")=="3.12"; print("Pinned verification dependencies available.")'
 (cd "$src"; HEALTH_ONBOARD_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" HEALTH_ONBOARD_MODE=local HEALTH_SIGNUPS_OPEN=0 HEALTH_ONBOARD_DB=:memory: "$r/venv/bin/python" manage.py test onboard --verbosity 1)
 backup=$(mktemp -d /root/apt-health-before-hq.XXXXXX)
 python3 - "$db" "$backup/onboard.sqlite3" <<'BACKUP'

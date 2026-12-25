@@ -64,8 +64,19 @@ CHECK
 }
 wait_for_rooms 2100
 # Only new, pinned binary dependencies in this dedicated venv.
-"$r/venv/bin/pip" install --disable-pip-version-check --only-binary=:all: --require-hashes -r "$src/requirements-verification.txt"
-"$r/venv/bin/pip" check
+# The isolated Health venv was originally created --without-pip. Use the
+# same exact, hash-verified temporary wheel as its original installer.
+wheel_dir=$(mktemp -d)
+trap 'rm -rf -- "$wheel_dir"' EXIT
+wheel="$wheel_dir/pip-26.3.1-py3-none-any.whl"
+curl -fLsS --retry 2 --max-time 60 --proto '=https' --proto-redir '=https' 'https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl' -o "$wheel"
+printf '%s  %s\n' '5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb' "$wheel" | sha256sum -c -
+PYTHONPATH="$wheel" "$r/venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r "$src/requirements-verification.txt"
+PYTHONPATH="$wheel" "$r/venv/bin/python" -m pip --isolated check
+rm -rf -- "$wheel_dir"
+trap - EXIT
+# The service runs as DynamicUser; the dedicated package tree must be readable.
+chmod -R a+rX "$r/venv"
 (cd "$src"; HEALTH_ONBOARD_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" HEALTH_ONBOARD_MODE=local HEALTH_SIGNUPS_OPEN=0 HEALTH_ONBOARD_DB=:memory: "$r/venv/bin/python" manage.py test onboard --verbosity 1)
 backup=$(mktemp -d /root/apt-health-before-verification.XXXXXX)
 python3 - "$db" "$backup/onboard.sqlite3" <<'BACKUP'
