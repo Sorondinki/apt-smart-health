@@ -25,3 +25,10 @@ urlpatterns += [path('clinical/history/',rec.history,name='records_history')]
 
 from . import facility as f
 urlpatterns += [path('facility/clinicians/',f.roster,name='facility_roster'),path('facility/clinicians/<int:pk>/revoke/',f.revoke),path('doctor/affiliations/',f.doctor_affiliations,name='facility_affiliations'),path('doctor/affiliations/<int:pk>/decision/',f.doctor_decide),path('facility/appointments/',f.schedule,name='facility_schedule')]
+
+from . import commercial as b
+urlpatterns += [path('plans/',b.public_plans,name='health_plans'),path('provider/profile/',b.profile,name='health_provider_profile'),path('provider/billing/',b.billing,name='health_billing'),path('provider/billing/<uuid:uid>/action/',b.quote_action),path('office/health-commercial/',b.office,name='health_commercial_office'),path('office/health-plans/<int:pk>/',b.price),path('office/health-quotes/<uuid:uid>/',b.review_quote)]
+from django.http import HttpResponse
+from pathlib import Path
+def registration_js(request):return HttpResponse((Path(__file__).resolve().parent.parent/'static/provider-registration.js').read_text(),content_type='application/javascript')
+urlpatterns += [path('provider-registration.js',registration_js)]

@@ -11,7 +11,8 @@ PASSWORD='Provider-test-Passphrase!817'
 @override_settings(SIGNUPS_OPEN=True)
 class SignupTests(TestCase):
     def request(self,client,role='doctor'):
-        email=f'{role}@example.invalid'; r=client.post('/register/',{'email':email,'role':role,'label':'Test provider','consent':'on'}); self.assertContains(r,'Check your email'); text=mail.outbox[-1].body; link=re.search(r'https?://\S+',text).group(); raw=parse_qs(urlparse(link).query)['token'][0]; return email,raw
+        from .identity import DESIGNATIONS,KINDS
+        email=f'{role}@example.invalid'; r=client.post('/register/',{'email':email,'role':role,'label':'Test provider','consent':'on','representative_name':'Fictional representative','designation':DESIGNATIONS[role][0][0],'institution_kind':KINDS[role][0][0],'location':'Fixture location'}); self.assertContains(r,'Check your email'); text=mail.outbox[-1].body; link=re.search(r'https?://\S+',text).group(); raw=parse_qs(urlparse(link).query)['token'][0]; return email,raw
     def claim(self,c,email,raw):
         self.assertEqual(c.get('/verify/',{'token':raw}).status_code,200)
         self.assertFalse(U.objects.filter(username=email).exists())
@@ -22,8 +23,8 @@ class SignupTests(TestCase):
             self.assertContains(Client().post('/verify/',{'token':token,'new_password1':PASSWORD,'new_password2':PASSWORD}),'Link unavailable')
         self.assertEqual(Provider.objects.count(),6)
     def test_signup_rate_and_privacy(self):
-        c=Client(); self.request(c); self.request(c); before=len(mail.outbox); c.post('/register/',{'email':'doctor@example.invalid','role':'doctor','label':'Test provider','consent':'on'}); self.assertEqual(len(mail.outbox),before)
-        c.post('/register/',{'email':'real@gmail.com','role':'doctor','label':'Test provider','consent':'on'}); self.assertEqual(len(mail.outbox),before)
+        c=Client(); self.request(c); self.request(c); before=len(mail.outbox); c.post('/register/',{'email':'doctor@example.invalid','role':'doctor','label':'Test provider','consent':'on','representative_name':'Fictional representative','designation':'private_doctor','institution_kind':'solo','location':'Fixture location'}); self.assertEqual(len(mail.outbox),before)
+        c.post('/register/',{'email':'real@gmail.com','role':'doctor','label':'Test provider','consent':'on','representative_name':'Fictional representative','designation':'private_doctor','institution_kind':'solo','location':'Fixture location'}); self.assertEqual(len(mail.outbox),before)
         self.assertTrue(Application.objects.filter(email='doctor@example.invalid').exists())
     def test_password_reset_and_revocation(self):
         c=Client(); email,raw=self.request(c); p=self.claim(c,email,raw); c.post('/logout/'); c.post('/forgot/',{'email':email}); query=parse_qs(urlparse(re.search(r'https?://\S+',mail.outbox[-1].body).group()).query); data={'id':query['id'][0],'token':query['token'][0],'new_password1':'New-test-passphrase-413!','new_password2':'New-test-passphrase-413!'}

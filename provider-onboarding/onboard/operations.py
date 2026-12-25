@@ -85,7 +85,10 @@ def team(request):
             token=secrets.token_urlsafe(32)
             with transaction.atomic():
                 old=TeamInvitation.objects.select_for_update().filter(email=email).first()
-                if old and (old.provider_id!=(p.pk if p else None) or old.state=='claimed'):
+                from .commercial import staff_available
+                if p and not staff_available(p,exclude_email=email):
+                    form.add_error(None,'Your current subscription team capacity is reached. Renew or choose an appropriate plan before adding another staff account.')
+                elif old and (old.provider_id!=(p.pk if p else None) or old.state=='claimed'):
                     form.add_error('email','This email belongs to another invitation scope.')
                 else:
                     invite,_=TeamInvitation.objects.update_or_create(email=email,defaults={'provider':p,'issued_by':request.user,'name':data['name'],'role':data['role'],'location':data['location'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'state':'pending'})
@@ -115,6 +118,8 @@ def accept(request):
         if not rate(request,'team-accept',a.email):return HttpResponseForbidden('Try later')
         try:
             with transaction.atomic():
+                from .commercial import staff_available
+                if a.provider and not staff_available(a.provider,exclude_email=a.email):raise ValueError()
                 if TeamInvitation.objects.filter(pk=a.pk,digest=digest(raw),state='pending',expires__gt=timezone.now()).update(state='claimed')!=1 or U.objects.filter(username=a.email).exists():raise ValueError()
                 u=form.save()
                 m=TeamMember.objects.create(user=u,provider=a.provider,name=a.name,role=a.role,location=a.location)
@@ -178,7 +183,8 @@ def workspace(request):
     if not verified(request):return require_mfa_redirect(request)
     if office_allowed(request):return redirect('office')
     p=facility_for(request.user); member=member_for(request.user)
-    return render(request,'operations_workspace.html',ctx(request,provider=p,member=member,department=member.get_role_display() if member else 'Facility management'))
+    from .identity import title,kind
+    return render(request,'operations_workspace.html',ctx(request,provider=p,member=member,department=member.get_role_display() if member else 'Facility management',provider_title=title(p) if p else '',provider_category=kind(p) if p else ''))
 def counterparties(user):
     # Office and active APT staff may coordinate with verified facilities; facility teams stay in organisation scope.
     if not allowed_user(user):return []
@@ -247,11 +253,9 @@ def meeting_action(request,uid):
         else:return HttpResponseForbidden('Action unavailable')
     return redirect('operations_communications')
 
-class ProviderInviteForm(forms.Form):
-    from .models import ROLES
-    role=forms.ChoiceField(choices=ROLES,label='Provider type')
+from .identity import IdentityFields,identity_kwargs
+class ProviderInviteForm(IdentityFields):
     email=forms.EmailField(max_length=150)
-    label=forms.CharField(max_length=80,label='Practice or facility name')
     confirmed=forms.BooleanField(label='I confirm the recipient has agreed to receive this invitation.')
     def clean_email(self):return self.cleaned_data['email'].strip().lower()
 @require_http_methods(['GET','POST'])
@@ -269,7 +273,7 @@ def provider_invite(request):
             with transaction.atomic():
                 if Application.objects.filter(email=email,claimed=True).exists():f.add_error('email','This invitation already became an account.')
                 else:
-                    a,_=Application.objects.update_or_create(email=email,defaults={'role':data['role'],'label':data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False})
+                    a,_=Application.objects.update_or_create(email=email,defaults={'role':data['role'],'label':data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False,**identity_kwargs(data)})
                     audit(request.user,'provider_invited',a.pk)
             if not f.errors:
                 try:

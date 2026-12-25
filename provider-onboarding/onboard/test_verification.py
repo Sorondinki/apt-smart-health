@@ -10,6 +10,9 @@ from .verification import required, encrypt, decrypt, purge_evidence, valid
 PDF=b'%PDF-1.4\nfictional certificate test only\n%%EOF\n'
 PW='Fictional-Health-Test-Password!123'
 def fixture_evidence(p):
+    from .identity import DESIGNATIONS,KINDS
+    if not p.representative_name:
+        p.representative_name='Fictional representative';p.designation=DESIGNATIONS[p.role][0][0];p.institution_kind=KINDS[p.role][0][0];p.location='Fixture location';p.profile_verified=(p.status=='approved');p.save(update_fields=['representative_name','designation','institution_kind','location','profile_verified'])
     for k in required(p):
         ProviderEvidence.objects.create(provider=p,kind=k,issuer='Fictional authority',reference='FIXTURE',expires=timezone.localdate()+timedelta(days=365),encrypted=encrypt(p,k,PDF))
 @override_settings(OFFICE_OWNER_EMAIL='founder@example.invalid')
@@ -17,7 +20,7 @@ class VerificationTests(TestCase):
     def setUp(self):
         U=get_user_model()
         self.doc=U.objects.create_user('hospital@example.invalid',email='hospital@example.invalid',password=PW)
-        self.provider=Provider.objects.create(user=self.doc,role='hospital',label='Test hospital')
+        self.provider=Provider.objects.create(user=self.doc,role='hospital',label='Test hospital',representative_name='Test CMD',designation='cmd',institution_kind='general',location='Fixture region')
         self.client.force_login(self.doc)
         self.owner=U.objects.create_user('founder@example.invalid',email='founder@example.invalid',password=PW,is_staff=True)
         d=TOTPDevice.objects.create(user=self.owner,name='fixture',confirmed=True)

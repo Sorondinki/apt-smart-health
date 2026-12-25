@@ -46,10 +46,9 @@ def rate(request,action,email='',mail=False):
                 if RateBucket.objects.filter(key=k,count__lt=cap).update(count=F('count')+1)!=1: return False
         return True
     except DatabaseError: return False
-class Apply(forms.Form):
+from .identity import IdentityFields, identity_kwargs
+class Apply(IdentityFields):
     email=forms.EmailField(max_length=150)
-    role=forms.ChoiceField(choices=ROLES)
-    label=forms.CharField(label='Practice or organisation name (no patient information)',max_length=80)
     consent=forms.BooleanField(label='I understand this is provider onboarding only, not a clinical account; APT may contact me about my application.')
     def clean_email(self):
         email=self.cleaned_data['email'].strip().lower()
@@ -95,7 +94,7 @@ def apply(request):
             try:
                 with transaction.atomic():
                     if not Application.objects.filter(email=email,claimed=True).exists():
-                        Application.objects.update_or_create(email=email,defaults={'role':f.cleaned_data['role'],'label':f.cleaned_data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False})
+                        Application.objects.update_or_create(email=email,defaults={'role':f.cleaned_data['role'],'label':f.cleaned_data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False,**identity_kwargs(f.cleaned_data)})
                 send_secure_link(email,'verify',settings.ORIGIN+'/verify/?'+urlencode({'token':token}))
             except (DatabaseError,RuntimeError,OSError,ValueError): logging.getLogger(__name__).warning('Provider verification delivery unavailable')
         return screen(request,'Check your email',notice='If your application can be processed, a verification link will arrive. Check spam; links expire in 30 minutes.')
@@ -114,7 +113,7 @@ def verify(request):
             with transaction.atomic():
                 if Application.objects.filter(pk=app.pk,digest=digest(raw),claimed=False,expires__gt=timezone.now()).update(claimed=True)!=1: raise ValueError('Expired')
                 if User.objects.filter(username=app.email).exists(): raise ValueError('Existing')
-                user=form.save(); p=Provider.objects.create(user=user,role=app.role,label=app.label); ReviewEvent.objects.create(provider=p,action='verified_email')
+                user=form.save(); p=Provider.objects.create(user=user,role=app.role,label=app.label,representative_name=app.representative_name,designation=app.designation,institution_kind=app.institution_kind,location=app.location); ReviewEvent.objects.create(provider=p,action='verified_email')
             login(request,user,backend='django.contrib.auth.backends.ModelBackend'); return redirect('workspace')
         except (ValueError,DatabaseError): form.add_error(None,'This link can no longer be used.')
     return screen(request,'Verify email and choose password',form=form,action='Activate account',token=raw,notice=f'{app.get_role_display()} · {app.label}')
@@ -173,7 +172,8 @@ def workspace(request):
     p=Provider.objects.filter(user=request.user).exclude(status='revoked').first()
     if not p: return HttpResponseForbidden('Access denied')
     from .operations import facility_for
-    return screen(request,'Your provider workspace',provider=p,facility_access=bool(facility_for(request.user)))
+    from .identity import title,kind,profile_complete
+    return screen(request,'Your provider workspace',provider=p,facility_access=bool(facility_for(request.user)),provider_title=title(p),provider_kind=kind(p),profile_complete=profile_complete(p))
 def office_allowed(request): return owner_account(request.user) and request.user.is_verified()
 @require_http_methods(['GET'])
 def office(request):
@@ -188,7 +188,10 @@ def office(request):
     if status in ('pending','approved','revoked'):qs=qs.filter(status=status)
     if query:qs=qs.filter(Q(label__icontains=query)|Q(user__email__icontains=query))
     provider_page=Paginator(qs,30).get_page(request.GET.get('page'));providers=list(provider_page.object_list)
-    for provider in providers:provider.evidence_ready=ready(provider)
+    from .identity import title,kind,profile_complete
+    for provider in providers:
+        provider.evidence_ready=ready(provider) and profile_complete(provider)
+        provider.leadership_title=title(provider);provider.kind_label=kind(provider)
     from .operations import directory_context
     return screen(request,'Managing Director · Command Center',providers=providers,is_office=True,hq=directory_context(),provider_page=provider_page,provider_roles=ROLES,role_filter=role,status_filter=status,search_filter=query)
 @require_POST
@@ -200,7 +203,7 @@ def review(request,pk):
         p=get_object_or_404(Provider,pk=pk)
         if decision=='reopen':
             if p.status!='revoked':return HttpResponseForbidden('Not a revoked account')
-            Provider.objects.filter(pk=pk,status='revoked').update(status='pending')
+            Provider.objects.filter(pk=pk,status='revoked').update(status='pending',profile_verified=False)
             from .models import ClinicalCredential
             ClinicalCredential.objects.filter(provider=p).exclude(status='revoked').update(status='pending',verified_by=None,verified_at=None)
             ReviewEvent.objects.create(provider=p,reviewer=request.user,action='reopen')
@@ -208,9 +211,10 @@ def review(request,pk):
         if p.status=='revoked': return HttpResponseForbidden('Revoked account')
         if decision=='approved':
             from .verification import ready
-            if not ready(p) or request.POST.get('confirmed')!='yes':
-                return screen(request,'Verification incomplete',notice='Review all required evidence and confirm independent checks before approval.')
-        if Provider.objects.filter(pk=pk,status=p.status).update(status=decision)==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
+            from .identity import profile_complete
+            if not ready(p) or not profile_complete(p) or request.POST.get('confirmed')!='yes':
+                return screen(request,'Verification incomplete',notice='Review the representative role, institution profile, required evidence and independent checks before approval.')
+        if Provider.objects.filter(pk=pk,status=p.status).update(status=decision,profile_verified=(decision=='approved'))==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
     return redirect('office')
 @require_POST
 def signout(request): logout(request); return redirect('home')

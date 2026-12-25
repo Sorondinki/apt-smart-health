@@ -54,6 +54,10 @@ def roster(request):
                 link=FacilityClinicianLink.objects.select_for_update().filter(provider=p,doctor=c).first()
                 if link and link.status in ('active','invited'):f.add_error('email','An active or pending affiliation already exists. Revoke it before proposing changes.')
                 else:
+                    from .commercial import clinician_available
+                    if not clinician_available(p):
+                        f.add_error(None,'Current subscription clinician-affiliation capacity is reached. Renew or request a higher plan.')
+                        return render(request,'facility_roster.html',ctx(request,provider=p,links=FacilityClinicianLink.objects.filter(provider=p).select_related('doctor'),form=f))
                     link,_=FacilityClinicianLink.objects.update_or_create(provider=p,doctor=c,defaults={'visit_address':f.cleaned_data['visit_address'],'status':'invited'})
                     OperationsAudit.objects.create(actor=request.user,provider=p,event='clinician_affiliation_invited',target=str(link.pk))
                     return redirect('facility_roster')

@@ -1,10 +1,15 @@
 from django.db import models
 from django.conf import settings
+PLAN_SEGMENTS=[('hospital','Major hospital'),('medical_center','Mid-size hospital / medical centre'),('clinic','Clinic / primary care'),('doctor','Independent doctor'),('lab','Laboratory'),('pharmacy','Pharmacy'),('partner','Healthcare technology partner')]
 ROLES=[('doctor','Private / independent doctor'),('hospital','Hospital / medical centre'),('clinic','Clinic / outpatient care'),('lab','Laboratory / diagnostics'),('pharmacy','Pharmacy'),('partner','Healthcare technology partner')]
 class Application(models.Model):
     email=models.EmailField(unique=True,max_length=150)
     role=models.CharField(max_length=20,choices=ROLES)
     label=models.CharField(max_length=80)
+    representative_name=models.CharField(max_length=100,blank=True,default='')
+    designation=models.CharField(max_length=32,blank=True,default='')
+    institution_kind=models.CharField(max_length=32,blank=True,default='')
+    location=models.CharField(max_length=120,blank=True,default='')
     digest=models.CharField(max_length=64,unique=True)
     expires=models.DateTimeField()
     claimed=models.BooleanField(default=False)
@@ -12,6 +17,11 @@ class Provider(models.Model):
     user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     role=models.CharField(max_length=20,choices=ROLES)
     label=models.CharField(max_length=80)
+    representative_name=models.CharField(max_length=100,blank=True,default='')
+    designation=models.CharField(max_length=32,blank=True,default='')
+    institution_kind=models.CharField(max_length=32,blank=True,default='')
+    location=models.CharField(max_length=120,blank=True,default='')
+    profile_verified=models.BooleanField(default=False)
     status=models.CharField(max_length=16,choices=[('pending','Pending office review'),('approved','Onboarding accepted'),('revoked','Revoked')],default='pending')
     created=models.DateTimeField(auto_now_add=True)
 class ReviewEvent(models.Model):
@@ -228,3 +238,41 @@ class FacilityClinicianLink(models.Model):
     created=models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['provider','doctor'],name='unique_facility_clinician_link')]
+
+class HealthPlan(models.Model):
+    role=models.CharField(max_length=20,choices=ROLES)
+    segment=models.CharField(max_length=20,choices=PLAN_SEGMENTS)
+    level=models.CharField(max_length=12,choices=[('starter','Starter'),('professional','Professional'),('enterprise','Enterprise')])
+    name=models.CharField(max_length=80)
+    staff_limit=models.PositiveIntegerField(default=0)
+    clinician_limit=models.PositiveIntegerField(default=0)
+    workload_guideline=models.PositiveIntegerField(default=0)
+    price_kobo=models.PositiveBigIntegerField(null=True,blank=True)
+    published=models.BooleanField(default=False)
+    updated=models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['segment','level'],name='health_unique_plan_segment_level')]
+
+class HealthQuote(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    provider=models.ForeignKey(Provider,on_delete=models.PROTECT)
+    plan=models.ForeignKey(HealthPlan,on_delete=models.PROTECT)
+    plan_label=models.CharField(max_length=80)
+    staff_limit=models.PositiveIntegerField()
+    clinician_limit=models.PositiveIntegerField()
+    workload_guideline=models.PositiveIntegerField()
+    months=models.PositiveSmallIntegerField(default=1)
+    amount_kobo=models.PositiveBigIntegerField(null=True)
+    status=models.CharField(max_length=12,choices=[('requested','Quote requested'),('quoted','Quote ready'),('accepted','Accepted by provider'),('paid','Payment verified'),('rejected','Declined'),('cancelled','Cancelled')],default='requested')
+    payment_reference=models.CharField(max_length=120,unique=True,null=True,blank=True)
+    paid_at=models.DateTimeField(null=True)
+    verified_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True)
+    created=models.DateTimeField(auto_now_add=True)
+
+class HealthSubscription(models.Model):
+    quote=models.OneToOneField(HealthQuote,on_delete=models.PROTECT)
+    provider=models.ForeignKey(Provider,on_delete=models.PROTECT)
+    plan=models.ForeignKey(HealthPlan,on_delete=models.PROTECT)
+    begins=models.DateTimeField()
+    ends=models.DateTimeField(db_index=True)
+    created=models.DateTimeField(auto_now_add=True)
