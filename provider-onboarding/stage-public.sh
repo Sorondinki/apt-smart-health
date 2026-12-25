@@ -107,13 +107,25 @@ configured=yes
 install -m 644 "$t/nginx.conf" "$conf"
 nginx -t
 systemctl reload nginx
-probe(){ curl -fsS --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/$1"; }
-[[ $(probe healthz) == 'APT HEALTH ONBOARDING OK' ]]
+# Nginx reload is asynchronous; old workers can briefly serve another SNI certificate.
+probe(){ curl --noproxy '*' -fsS --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/$1"; }
+ready=no
+for attempt in {1..20}; do
+  if [[ $(probe healthz 2>/dev/null || true) == 'APT HEALTH ONBOARDING OK' ]]; then ready=yes; break; fi
+  sleep 2
+done
+if [[ $ready != yes ]]; then
+  echo 'STOP: HTTPS not ready after waiting; observed certificate subject:'
+  timeout 5 openssl s_client -connect 127.0.0.1:443 -servername "$domain" </dev/null 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName || true
+  probe healthz || true
+  exit 1
+fi
+echo 'Hospital HTTPS certificate and upstream verified'
 page=$(probe ''); grep -Fq 'One platform. Six provider pathways.' <<<"$page"
 page=$(probe register/); grep -Fq 'Registration is not open yet.' <<<"$page"
 page=$(probe office/login/); grep -Fq 'Office secure sign in' <<<"$page"
-[[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/office/") == 302 ]]
-curl -fsS -D "$t/headers" -o /dev/null --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/login/"
+[[ $(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/office/") == 302 ]]
+curl --noproxy '*' -fsS -D "$t/headers" -o /dev/null --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/login/"
 grep -Eiq 'set-cookie:.*apt_health_onboard_csrf=.*Secure' "$t/headers"
 ok=yes
 echo 'APT HEALTH HTTPS STAGED — REGISTRATION CLOSED — DNS UNCHANGED'
