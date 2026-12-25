@@ -8,4 +8,6 @@ class Command(BaseCommand):
         purge_evidence()
         from onboard.conferencing import purge
         purge()
+        from onboard.records import purge_licences
+        purge_licences()
         self.stdout.write('Expired private consultation rooms purged.')

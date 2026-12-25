@@ -9,6 +9,8 @@ urlpatterns += [path('patient/',h.patient,name='patient'),path('consultation/pil
 urlpatterns += [path('patient/register/',h.register,name='patient_register'),path('patient/verify/',h.verify,name='patient_verify'),path('patient/dashboard/',h.dashboard,name='patient_dashboard'),path('doctor/dashboard/',h.doctor_dashboard,name='doctor_dashboard'),path('doctor/mfa/',h.doctor_mfa,name='doctor_mfa'),path('doctor/credentials/',h.credential,name='doctor_credentials'),path('appointment/request/<int:pk>/',h.booking,name='book'),path('appointment/<uuid:uid>/decision/',h.decide,name='appointment_decision'),path('appointment/<uuid:uid>/join/',h.join_visit,name='appointment_join'),path('office/healthcare/',h.office_controls,name='care_office'),path('office/credential/<int:pk>/',h.licence_review,name='licence_review')]
 
 from . import verification as k
+from . import records as rec
+urlpatterns += [path("provider/evidence/professional-licence/",rec.professional,name="records_professional")]
 urlpatterns += [path("provider/verification/",k.overview,name="provider_verification"),path("provider/evidence/<str:kind>/",k.upload,name="provider_evidence"),path("office/evidence/<int:pk>/",k.download,name="office_evidence")]
 
 from . import operations as o
@@ -16,3 +18,10 @@ urlpatterns += [path('operations/team/',o.team,name='operations_team'),path('ope
 from . import conferencing as g
 urlpatterns += [path('operations/conferences/',g.index,name='operations_conferences'),path('operations/conferences/<uuid:uid>/decision/',g.decision),path('operations/conferences/<uuid:uid>/room/',g.room),path('operations/conferences/<uuid:uid>/start/',g.start),path('operations/conferences/<uuid:uid>/events/',g.events),path('operations/conferences/<uuid:uid>/signal/',g.signal),path('operations/conferences/<uuid:uid>/stop/',g.stop),path('conference.js',g.js)]
 urlpatterns += [path('office/provider-invite/',o.provider_invite,name='operations_provider_invite')]
+
+urlpatterns += [path('clinical/patient/mfa/',rec.patient_mfa,name='records_patient_mfa'),path('clinical/encounter/<uuid:uid>/',rec.encounter,name='records_encounter'),path('clinical/order/<uuid:uid>/',rec.order_detail,name='records_order'),path('clinical/service/inbox/',rec.service_inbox,name='records_inbox'),path('office/professional-licences/',rec.review_office,name='records_review'),path('office/professional-licence/<int:pk>/download/',rec.licence_download),path('office/professional-licence/<int:pk>/review/',rec.licence_review)]
+
+urlpatterns += [path('clinical/history/',rec.history,name='records_history')]
+
+from . import facility as f
+urlpatterns += [path('facility/clinicians/',f.roster,name='facility_roster'),path('facility/clinicians/<int:pk>/revoke/',f.revoke),path('doctor/affiliations/',f.doctor_affiliations,name='facility_affiliations'),path('doctor/affiliations/<int:pk>/decision/',f.doctor_decide),path('facility/appointments/',f.schedule,name='facility_schedule')]

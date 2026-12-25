@@ -51,6 +51,7 @@ class CareControl(models.Model):
     provider_intake=models.BooleanField(default=False)
     patient_intake=models.BooleanField(default=False)
     clinical_video=models.BooleanField(default=False)
+    clinical_records=models.BooleanField(default=False)
     changed=models.DateTimeField(auto_now=True)
 
 class PatientEnrollment(models.Model):
@@ -80,6 +81,10 @@ class Appointment(models.Model):
     uid=models.UUIDField(unique=True,editable=False)
     patient=models.ForeignKey(PatientProfile,on_delete=models.PROTECT)
     doctor=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT)
+    facility=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.PROTECT,related_name='facility_appointments')
+    mode=models.CharField(max_length=12,choices=[('video','Video consultation'),('in_person','In-person appointment')],default='video')
+    visit_address=models.CharField(max_length=240,blank=True,default='')
+    facility_consent_at=models.DateTimeField(null=True,blank=True)
     starts=models.DateTimeField(db_index=True)
     status=models.CharField(max_length=12,choices=[('requested','Requested'),('accepted','Accepted'),('declined','Declined'),('cancelled','Cancelled'),('completed','Completed')],default='requested')
     created=models.DateTimeField(auto_now_add=True)
@@ -159,3 +164,67 @@ class ConferenceSignal(models.Model):
     created=models.DateTimeField(auto_now_add=True)
     class Meta:
         indexes=[models.Index(fields=['receiver','id'])]
+
+class ClinicalRecordConsent(models.Model):
+    appointment=models.OneToOneField(Appointment,on_delete=models.PROTECT)
+    granted=models.BooleanField(default=False)
+    changed=models.DateTimeField(auto_now=True)
+
+class EncounterNote(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    appointment=models.ForeignKey(Appointment,on_delete=models.PROTECT,related_name='clinical_notes')
+    author=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT)
+    author_label=models.CharField(max_length=100)
+    corrects=models.ForeignKey('self',null=True,blank=True,on_delete=models.PROTECT,related_name='corrections')
+    encrypted=models.BinaryField(editable=False)
+    created=models.DateTimeField(auto_now_add=True)
+
+class ServiceCredential(models.Model):
+    user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    provider=models.ForeignKey(Provider,on_delete=models.PROTECT)
+    role=models.CharField(max_length=12,choices=[('lab','Medical laboratory scientist'),('pharmacy','Registered pharmacist')])
+    name=models.CharField(max_length=100)
+    registration_ref=models.CharField(max_length=100)
+    licence_expires=models.DateField()
+    certificate=models.BinaryField(editable=False,default=b'')
+    status=models.CharField(max_length=12,choices=[('pending','Awaiting independent review'),('verified','Verified'),('revoked','Revoked')],default='pending')
+    submitted=models.DateTimeField(auto_now=True)
+    verified_by=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,related_name='service_credentials_verified')
+    verified_at=models.DateTimeField(null=True)
+
+class ClinicalOrder(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    appointment=models.ForeignKey(Appointment,on_delete=models.PROTECT,related_name='clinical_orders')
+    author=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT)
+    author_label=models.CharField(max_length=100)
+    specialist=models.ForeignKey(ServiceCredential,on_delete=models.PROTECT)
+    specialist_label=models.CharField(max_length=150)
+    kind=models.CharField(max_length=12,choices=[('lab','Laboratory request'),('pharmacy','Pharmacy referral')])
+    encrypted=models.BinaryField(editable=False)
+    status=models.CharField(max_length=12,choices=[('pending','Awaiting patient sharing consent'),('shared','Shared with assigned professional'),('accepted','Accepted by professional'),('completed','Completed by professional'),('declined','Declined'),('cancelled','Cancelled')],default='pending')
+    consent_at=models.DateTimeField(null=True)
+    created=models.DateTimeField(auto_now_add=True)
+
+class ClinicalResponse(models.Model):
+    uid=models.UUIDField(unique=True,editable=False)
+    order=models.ForeignKey(ClinicalOrder,on_delete=models.PROTECT,related_name='responses')
+    author=models.ForeignKey(ServiceCredential,on_delete=models.PROTECT)
+    author_label=models.CharField(max_length=100)
+    encrypted=models.BinaryField(editable=False)
+    created=models.DateTimeField(auto_now_add=True)
+
+class ClinicalAccessEvent(models.Model):
+    appointment=models.ForeignKey(Appointment,on_delete=models.PROTECT)
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    order=models.ForeignKey(ClinicalOrder,null=True,on_delete=models.PROTECT)
+    action=models.CharField(max_length=40)
+    timestamp=models.DateTimeField(auto_now_add=True)
+
+class FacilityClinicianLink(models.Model):
+    provider=models.ForeignKey(Provider,on_delete=models.PROTECT,related_name='clinician_links')
+    doctor=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT,related_name='facility_links')
+    visit_address=models.CharField(max_length=240)
+    status=models.CharField(max_length=12,choices=[('invited','Invited'),('active','Active'),('declined','Declined'),('revoked','Revoked')],default='invited')
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['provider','doctor'],name='unique_facility_clinician_link')]

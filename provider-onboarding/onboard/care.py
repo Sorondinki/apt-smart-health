@@ -35,7 +35,10 @@ def doctors():
 def template(request,name,**ctx):
     return render(request,name,dict(office_link=office_allowed(request),public=settings.PUBLIC,**ctx))
 def patient(request):
-    return template(request,'patient.html',intake=patient_intake(),clinical=clinical_open(),doctors=doctors()[:24],patient_account=patient_for(request))
+    from .facility import active_links
+    directory=doctors()[:24]
+    for d in directory:d.in_person_links=active_links(d)
+    return template(request,'patient.html',intake=patient_intake(),clinical=clinical_open(),doctors=directory,patient_account=patient_for(request))
 class SignUp(forms.Form):
     email=forms.EmailField(max_length=150)
     name=forms.CharField(max_length=80,label='Your name')
@@ -125,6 +128,21 @@ def doctor_dashboard(request):
     apps=Appointment.objects.filter(doctor=c).select_related('patient').order_by('-starts')[:50] if c and doctor_valid(c) and request.user.is_verified() else []
     return template(request,'care_dashboard.html',doctor=c,provider=provider,appointments=apps,clinical=clinical_open() and doctor_valid(c))
 class Book(forms.Form):
+    mode=forms.ChoiceField(required=False,label='Visit type')
+    facility=forms.ChoiceField(required=False,label='Verified facility for in-person appointment')
+    facility_consent=forms.BooleanField(required=False,label='For an in-person appointment, I agree to share my name, clinician and appointment time with the selected facility reception team.')
+    def __init__(self,doctor,*args,**kwargs):
+        from .facility import active_links
+        super().__init__(*args,**kwargs)
+        self.links={str(l.pk):l for l in active_links(doctor)}
+        self.fields['mode'].choices=([('video','Private video consultation')] if clinical_open() else [])+([('in_person','In-person appointment')] if self.links else [])
+        self.fields['facility'].choices=[('','No facility (video only)')]+[(str(l.pk),l.provider.label+' · '+l.visit_address) for l in self.links.values()]
+    def clean(self):
+        data=super().clean();mode=data.get('mode') or 'video'
+        if mode=='video' and not clinical_open():raise forms.ValidationError('Video consultation is not currently available.')
+        if mode=='video' and data.get('facility'):raise forms.ValidationError('Choose no facility for a video consultation.')
+        if mode=='in_person' and (data.get('facility') not in self.links or not data.get('facility_consent')):raise forms.ValidationError('Choose the facility and consent to share scheduling details.')
+        data['mode']=mode;return data
     starts=forms.DateTimeField(label='Preferred consultation date and time (WAT)',widget=forms.DateTimeInput(attrs={'type':'datetime-local','step':'1800'},format='%Y-%m-%dT%H:%M'))
     def clean_starts(self):
         d=self.cleaned_data['starts'];now=timezone.now()
@@ -134,13 +152,20 @@ class Book(forms.Form):
 @require_http_methods(['GET','POST'])
 def booking(request,pk):
     p=patient_for(request);c=get_object_or_404(ClinicalCredential.objects.select_related('provider__user'),pk=pk)
-    if not p or not doctor_ready(c) or not clinical_open():return HttpResponseForbidden('A verified clinician and active consultation service are required.')
-    f=Book(request.POST or None)
+    from .facility import active_links,active_link
+    if not p or not doctor_ready(c) or (not clinical_open() and not active_links(c)):return HttpResponseForbidden('A verified clinician and available consultation service are required.')
+    f=Book(c,request.POST or None)
     if request.method=='POST' and f.is_valid():
         if not rate(request,'appointment',request.user.email):return HttpResponseForbidden('Try later')
         with transaction.atomic():
             if Appointment.objects.filter(patient=p,doctor=c,starts=f.cleaned_data['starts'],status__in=['requested','accepted']).exists():f.add_error(None,'You already requested this slot.')
-            else:Appointment.objects.create(uid=uuid.uuid4(),patient=p,doctor=c,starts=f.cleaned_data['starts']);return redirect('patient_dashboard')
+            else:
+                mode=f.cleaned_data['mode'];link=f.links.get(f.cleaned_data.get('facility')) if mode=='in_person' else None
+                if link:
+                    link.refresh_from_db()
+                    if not active_link(link):return HttpResponseForbidden('Facility affiliation no longer available')
+                Appointment.objects.create(uid=uuid.uuid4(),patient=p,doctor=c,starts=f.cleaned_data['starts'],mode=mode,facility=link.provider if link else None,visit_address=link.visit_address if link else '',facility_consent_at=timezone.now() if link else None)
+                return redirect('patient_dashboard')
     return template(request,'care_form.html',title='Request consultation with '+c.name,form=f,button='Request appointment',notice='The doctor must confirm the appointment. Discuss your health during the private consultation, not in this scheduling form.')
 def scope(request,a):
     if not request.user.is_authenticated:return None
@@ -154,8 +179,9 @@ def decide(request,uid):
         a=get_object_or_404(Appointment.objects.select_related('patient__user','doctor__provider__user'),uid=uid)
         role=scope(request,a);action=request.POST.get('action','')
         if not role:return HttpResponseForbidden('Not your appointment')
+        from .facility import appointment_available
         if role=='patient' and action=='cancel' and a.status in ['requested','accepted']:a.status='cancelled'
-        elif role=='doctor' and action=='accept' and a.status=='requested' and a.starts>timezone.now() and clinical_open():
+        elif role=='doctor' and action=='accept' and a.status=='requested' and a.starts>timezone.now() and appointment_available(a):
             if Appointment.objects.filter(doctor=a.doctor,status='accepted',starts=a.starts).exclude(pk=a.pk).exists():return HttpResponseForbidden('Time already reserved')
             a.status='accepted'
         elif role=='doctor' and action=='decline' and a.status=='requested':a.status='declined'
@@ -168,7 +194,7 @@ def decide(request,uid):
 def join_visit(request,uid):
     a=get_object_or_404(Appointment.objects.select_related('patient__user','doctor__provider__user'),uid=uid)
     role=scope(request,a);now=timezone.now()
-    if not role or not clinical_open() or a.status!='accepted' or not doctor_ready(a.doctor) or not a.starts-timedelta(minutes=15)<=now<=a.starts+timedelta(hours=2) or request.POST.get('consent')!='yes':return HttpResponseForbidden('Consultation is not available or consent is missing')
+    if not role or a.mode!='video' or not clinical_open() or a.status!='accepted' or not doctor_ready(a.doctor) or not a.starts-timedelta(minutes=15)<=now<=a.starts+timedelta(hours=2) or request.POST.get('consent')!='yes':return HttpResponseForbidden('Consultation is not available or consent is missing')
     with transaction.atomic():
         r,_=ConsultationRoom.objects.get_or_create(appointment=a,defaults={'room_id':uuid.uuid4(),'owner':a.doctor.provider.user,'patient_code':digest(secrets.token_urlsafe(32)),'doctor_code':digest(secrets.token_urlsafe(32)),'expires':a.starts+timedelta(hours=2)})
         if r.ended:return HttpResponseForbidden('Consultation room ended')
@@ -185,6 +211,12 @@ def office_controls(request):
             value=request.POST.get('value')=='yes'
             if value and settings.PUBLIC and not settings.RESEND_KEY:return HttpResponseForbidden('Verified email is required')
             setattr(c,action,value);c.save(update_fields=[action,'changed'])
+        elif action=='clinical_records':
+            value=request.POST.get('value')=='yes'
+            if value and request.POST.get('confirmed')!='yes':return template(request,'care_office.html',control=controls(),relay=bool(settings.HEALTH_TURN_SECRET),has_doctor=bool(doctors()),credentials=ClinicalCredential.objects.select_related('provider').order_by('-updated')[:100],notice='Confirm data protection and clinical record governance before enabling new entries.')
+            c.clinical_records=value;c.save(update_fields=['clinical_records','changed'])
+            from .models import OperationsAudit
+            OperationsAudit.objects.create(actor=request.user,event='clinical_records_enabled' if value else 'clinical_records_paused',target='clinical_records')
         elif action=='pause_clinical':
             c.clinical_video=False;c.save(update_fields=['clinical_video','changed'])
         elif action=='open_clinical':
