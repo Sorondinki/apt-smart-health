@@ -3,6 +3,9 @@ from html import escape
 from django.conf import settings
 from django.core.mail import send_mail
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw): return None
+
 def send_secure_link(email, purpose, link):
     subject='APT Smart Health | '+('Verify your provider email' if purpose=='verify' else 'Secure password reset')
     plain=f'Alpha Proficiencies Technology\nAPT Smart Health\n\nUse this private link within 30 minutes: {link}\n\nIf you did not request this, ignore this message. Never share this link. Do not send patient data or passwords by email.'
@@ -11,7 +14,8 @@ def send_secure_link(email, purpose, link):
         if not email.endswith('@example.invalid'): raise ValueError('Local test mail only')
         if send_mail(subject,plain,'health@example.invalid',[email],html_message=html)!=1: raise RuntimeError('Test email failure')
         return
-    req=urllib.request.Request('https://api.resend.com/emails',data=json.dumps({'from':'APT Smart Health <health@notify.bjsub.com.ng>','to':[email],'subject':subject,'text':plain,'html':html}).encode(),headers={'Authorization':'Bearer '+settings.RESEND_KEY,'Content-Type':'application/json'},method='POST')
+    req=urllib.request.Request('https://api.resend.com/emails',data=json.dumps({'from':'APT Smart Health <health@notify.bjsub.com.ng>','to':[email],'subject':subject,'text':plain,'html':html}).encode(),headers={'Authorization':'Bearer '+settings.RESEND_KEY,'Content-Type':'application/json','User-Agent':'APT-Smart-Health/1.0'},method='POST')
     # No access token, email address, link or response body is logged.
-    with urllib.request.urlopen(req,timeout=8) as r:
+    with urllib.request.build_opener(NoRedirect()).open(req,timeout=8) as r:
         if r.status not in (200,201) or not json.loads(r.read(4096)).get('id'): raise RuntimeError('Email request not accepted')
+
