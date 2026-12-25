@@ -1,0 +1,57 @@
+import re
+from urllib.parse import urlparse,parse_qs
+from django.test import TestCase,Client,override_settings
+from django.core import mail
+from django.contrib.auth import get_user_model
+from django_otp.plugins.otp_totp.models import TOTPDevice
+from django_otp.oath import TOTP
+from .models import Provider,Application,ReviewEvent,ROLES
+U=get_user_model()
+PASSWORD='Provider-test-Passphrase!817'
+@override_settings(SIGNUPS_OPEN=True)
+class SignupTests(TestCase):
+    def request(self,client,role='doctor'):
+        email=f'{role}@example.invalid'; r=client.post('/register/',{'email':email,'role':role,'label':'Test provider','consent':'on'}); self.assertContains(r,'Check your email'); text=mail.outbox[-1].body; link=re.search(r'https?://\S+',text).group(); raw=parse_qs(urlparse(link).query)['token'][0]; return email,raw
+    def claim(self,c,email,raw):
+        self.assertEqual(c.get('/verify/',{'token':raw}).status_code,200)
+        self.assertFalse(U.objects.filter(username=email).exists())
+        r=c.post('/verify/',{'token':raw,'new_password1':PASSWORD,'new_password2':PASSWORD,'is_staff':True,'role':'office'}); self.assertEqual(r.status_code,302); return Provider.objects.get(user__username=email)
+    def test_all_roles_email_claim_and_scope(self):
+        for role,_ in ROLES:
+            c=Client(); email,token=self.request(c,role); p=self.claim(c,email,token); self.assertEqual(p.role,role); self.assertFalse(p.user.is_staff); self.assertContains(c.get('/workspace/'),'Pending office review'); self.assertEqual(c.get('/office/').status_code,403); self.assertEqual(c.post(f'/office/review/{p.pk}/',{'decision':'approved'}).status_code,403)
+            self.assertContains(Client().post('/verify/',{'token':token,'new_password1':PASSWORD,'new_password2':PASSWORD}),'Link unavailable')
+        self.assertEqual(Provider.objects.count(),6)
+    def test_signup_rate_and_privacy(self):
+        c=Client(); self.request(c); self.request(c); before=len(mail.outbox); c.post('/register/',{'email':'doctor@example.invalid','role':'doctor','label':'Test provider','consent':'on'}); self.assertEqual(len(mail.outbox),before)
+        c.post('/register/',{'email':'real@gmail.com','role':'doctor','label':'Test provider','consent':'on'}); self.assertEqual(len(mail.outbox),before)
+        self.assertTrue(Application.objects.filter(email='doctor@example.invalid').exists())
+    def test_password_reset_and_revocation(self):
+        c=Client(); email,raw=self.request(c); p=self.claim(c,email,raw); c.post('/logout/'); c.post('/forgot/',{'email':email}); query=parse_qs(urlparse(re.search(r'https?://\S+',mail.outbox[-1].body).group()).query); data={'id':query['id'][0],'token':query['token'][0],'new_password1':'New-test-passphrase-413!','new_password2':'New-test-passphrase-413!'}
+        self.assertEqual(c.post('/reset/',data).status_code,302); self.assertContains(c.post('/reset/',data),'Link unavailable'); self.assertEqual(c.post('/login/',{'username':email.upper(),'password':'New-test-passphrase-413!'}).status_code,302)
+        p.status='revoked'; p.save(); self.assertEqual(c.get('/workspace/').status_code,403)
+    def test_office_mfa_approval(self):
+        c=Client(); email,raw=self.request(c); p=self.claim(c,email,raw)
+        staff=U.objects.create_user('office@example.invalid',password=PASSWORD,is_staff=True); d=TOTPDevice.objects.create(user=staff,name='office',confirmed=True)
+        web=Client(); web.force_login(staff); self.assertEqual(web.get('/office/').status_code,403); web.logout()
+        otp=f'{TOTP(d.bin_key,d.step,d.t0,d.digits,d.drift).token():06d}'
+        r=web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}); self.assertEqual(r.status_code,302); self.assertContains(web.get('/office/'),email)
+        self.assertEqual(web.post(f'/office/review/{p.pk}/',{'decision':'approved'}).status_code,302); p.refresh_from_db(); self.assertEqual(p.status,'approved'); self.assertTrue(ReviewEvent.objects.filter(provider=p,reviewer=staff,action='approved').exists()); self.assertContains(c.get('/workspace/'),'Onboarding accepted'); web.logout(); self.assertEqual(web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}).status_code,200)
+    def test_closed_and_csrf(self):
+        with override_settings(SIGNUPS_OPEN=False): self.assertContains(Client().get('/register/'),'Registration is not open yet')
+        self.assertEqual(Client(enforce_csrf_checks=True).post('/register/').status_code,403)
+        self.assertEqual(Client().get('/healthz',REMOTE_ADDR='203.0.113.10').status_code,403)
+
+class PublicContractTests(TestCase):
+    def test_resend_payload_no_external_send(self):
+        from unittest.mock import patch,MagicMock
+        import json
+        from .mail import send_secure_link
+        with override_settings(PUBLIC=True,RESEND_KEY='re_test_not_a_real_key'):
+            with patch('onboard.mail.urllib.request.urlopen') as mocked:
+                response=MagicMock(); response.status=200; response.read.return_value=b'{"id":"test-only"}'; mocked.return_value.__enter__.return_value=response
+                send_secure_link('candidate@example.invalid','verify','https://hospital.bjsub.com.ng/verify/?token=fictional')
+                req=mocked.call_args.args[0]; self.assertEqual(req.full_url,'https://api.resend.com/emails'); payload=json.loads(req.data); self.assertEqual(payload['to'],['candidate@example.invalid']); self.assertIn('health@notify.bjsub.com.ng',payload['from']); self.assertIn('fictional',payload['text'])
+    @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
+    def test_https_and_secure_csrf(self):
+        client=Client(HTTP_HOST='hospital.bjsub.com.ng'); self.assertEqual(client.get('/login/').status_code,301)
+        response=client.get('/login/',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10'); self.assertEqual(response.status_code,200); self.assertTrue(response.cookies['apt_health_onboard_csrf']['secure']); self.assertEqual(response['Cache-Control'],'no-store')

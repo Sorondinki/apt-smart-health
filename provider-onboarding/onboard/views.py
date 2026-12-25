@@ -1,0 +1,181 @@
+import hashlib,hmac,secrets,logging
+from datetime import timedelta
+from urllib.parse import urlencode
+from pathlib import Path
+from django import forms
+from django.conf import settings
+from django.contrib.auth import get_user_model,login,logout
+from django.contrib.auth.forms import AuthenticationForm,SetPasswordForm
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.tokens import default_token_generator
+from django_otp import login as otp_login, devices_for_user, verify_token
+from django.db import transaction, IntegrityError, DatabaseError
+from django.db.models import F
+from django.http import HttpResponse,HttpResponseForbidden
+from django.shortcuts import render,redirect,get_object_or_404
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods,require_POST
+from .models import Application,Provider,RateBucket,ReviewEvent,ROLES
+from .mail import send_secure_link
+User=get_user_model()
+class AccessHeaders:
+    def __init__(self,get_response): self.get_response=get_response
+    def __call__(self,r):
+        if r.META.get('REMOTE_ADDR') not in ('127.0.0.1','::1') or (not settings.PUBLIC and any(k in r.META for k in ('HTTP_X_FORWARDED_FOR','HTTP_FORWARDED','HTTP_X_FORWARDED_HOST','HTTP_X_FORWARDED_PROTO','HTTP_X_REAL_IP'))): return HttpResponseForbidden('Local upstream only')
+        response=self.get_response(r); response['Cache-Control']='no-store'; response['Content-Security-Policy']="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"; response['Permissions-Policy']='camera=(), microphone=(), geolocation=()'; return response
+
+def digest(raw): return hashlib.sha256(raw.encode()).hexdigest()
+def rate(request,action,email='',mail=False):
+    # Keyed hashes avoid retaining raw IP or email in rate-limit storage.
+    now=timezone.now(); block=int(now.timestamp())//900; expiry=now+timedelta(minutes=30)
+    ip=request.META.get('HTTP_X_REAL_IP','') if settings.PUBLIC else 'local'
+    if settings.PUBLIC and not ip: return False
+    limits=[(action+':ip:'+ip,10 if mail else 30)]
+    if email: limits.append((action+':email:'+email,2 if mail else 8))
+    if mail: limits.append(('all-mail',10))
+    try:
+        with transaction.atomic():
+            RateBucket.objects.filter(expires__lt=now).delete()
+            if mail:
+                daily=hmac.new(settings.SECRET_KEY.encode(),f'mail-day:{int(now.timestamp())//86400}'.encode(),hashlib.sha256).hexdigest()
+                RateBucket.objects.get_or_create(key=daily,defaults={'expires':now+timedelta(days=2)})
+                if RateBucket.objects.filter(key=daily,count__lt=25).update(count=F('count')+1)!=1: return False
+            for key,cap in limits:
+                k=hmac.new(settings.SECRET_KEY.encode(),f'{block}:{key}'.encode(),hashlib.sha256).hexdigest()
+                RateBucket.objects.get_or_create(key=k,defaults={'expires':expiry})
+                if RateBucket.objects.filter(key=k,count__lt=cap).update(count=F('count')+1)!=1: return False
+        return True
+    except DatabaseError: return False
+class Apply(forms.Form):
+    email=forms.EmailField(max_length=150)
+    role=forms.ChoiceField(choices=ROLES)
+    label=forms.CharField(label='Practice or organisation name (no patient information)',max_length=80)
+    consent=forms.BooleanField(label='I understand this is provider onboarding only, not a clinical account; APT may contact me about my application.')
+    def clean_email(self):
+        email=self.cleaned_data['email'].strip().lower()
+        if not settings.PUBLIC and not email.endswith('@example.invalid'): raise forms.ValidationError('Local testing uses @example.invalid only.')
+        return email
+    def clean_label(self):
+        label=self.cleaned_data['label'].strip()
+        if not settings.PUBLIC and not label.lower().startswith('test '): raise forms.ValidationError('Use a fictional name starting with Test.')
+        return label
+class EmailForm(forms.Form): email=forms.EmailField(max_length=150)
+class ProviderLogin(AuthenticationForm):
+    def clean_username(self): return self.cleaned_data['username'].strip().lower()
+class OfficeLogin(ProviderLogin): otp=forms.CharField(label='Authenticator code',min_length=6,max_length=6,widget=forms.TextInput(attrs={'inputmode':'numeric','autocomplete':'one-time-code'}))
+def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,**ctx))
+def home(request): return screen(request,'Connected care. Secure beginnings.')
+def privacy(request): return screen(request,'Provider onboarding privacy notice',privacy=True)
+@require_http_methods(['GET','POST'])
+def apply(request):
+    if not settings.SIGNUPS_OPEN: return screen(request,'Registration is not open yet.',notice='Provider onboarding opens after the required checks. No information is collected.')
+    f=Apply(request.POST or None)
+    if request.method=='POST' and f.is_valid():
+        email=f.cleaned_data['email']
+        if rate(request,'apply',email,True) and not User.objects.filter(username=email).exists():
+            token=secrets.token_urlsafe(32)
+            try:
+                with transaction.atomic():
+                    if not Application.objects.filter(email=email,claimed=True).exists():
+                        Application.objects.update_or_create(email=email,defaults={'role':f.cleaned_data['role'],'label':f.cleaned_data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False})
+                send_secure_link(email,'verify',settings.ORIGIN+'/verify/?'+urlencode({'token':token}))
+            except (DatabaseError,RuntimeError,OSError,ValueError): logging.getLogger(__name__).warning('Provider verification delivery unavailable')
+        return screen(request,'Check your email',notice='If your application can be processed, a verification link will arrive. Check spam; links expire in 30 minutes.')
+    return screen(request,'Register your provider practice',form=f,action='Send verification link')
+@require_http_methods(['GET','POST'])
+def verify(request):
+    raw=request.POST.get('token','') if request.method=='POST' else request.GET.get('token','')
+    if not 1<=len(raw)<=128: return screen(request,'Link unavailable',notice='Request a fresh verification link.')
+    app=Application.objects.filter(digest=digest(raw),expires__gt=timezone.now(),claimed=False).first()
+    if not app: return screen(request,'Link unavailable',notice='Request a fresh verification link.')
+    # The email address and role are server-owned. No account exists before the user sets a password.
+    user=User(username=app.email,email=app.email,is_staff=False,is_superuser=False)
+    form=SetPasswordForm(user,request.POST or None)
+    if request.method=='POST' and form.is_valid():
+        try:
+            with transaction.atomic():
+                if Application.objects.filter(pk=app.pk,digest=digest(raw),claimed=False,expires__gt=timezone.now()).update(claimed=True)!=1: raise ValueError('Expired')
+                if User.objects.filter(username=app.email).exists(): raise ValueError('Existing')
+                user=form.save(); p=Provider.objects.create(user=user,role=app.role,label=app.label); ReviewEvent.objects.create(provider=p,action='verified_email')
+            login(request,user,backend='django.contrib.auth.backends.ModelBackend'); return redirect('workspace')
+        except (ValueError,DatabaseError): form.add_error(None,'This link can no longer be used.')
+    return screen(request,'Verify email and choose password',form=form,action='Activate account',token=raw,notice=f'{app.get_role_display()} · {app.label}')
+@require_http_methods(['GET','POST'])
+def signin(request):
+    f=ProviderLogin(request,data=request.POST or None)
+    if request.method=='POST':
+        email=request.POST.get('username','').strip().lower()[:150]
+        if not rate(request,'login',email): return screen(request,'Try again later',notice='Too many attempts. Try later.')
+        if f.is_valid():
+            u=f.get_user()
+            if not u.is_staff and Provider.objects.filter(user=u).exclude(status='revoked').exists(): login(request,u); return redirect('workspace')
+            f.add_error(None,'Unable to sign in.')
+    return screen(request,'Provider sign in',form=f,action='Sign in',forgot=True)
+@require_http_methods(['GET','POST'])
+def office_login(request):
+    f=OfficeLogin(request,data=request.POST or None)
+    if request.method=='POST':
+        email=request.POST.get('username','').strip().lower()[:150]
+        if not rate(request,'office',email): return screen(request,'Try again later',notice='Too many attempts.')
+        if f.is_valid():
+            u=f.get_user(); device=None
+            if u.is_staff:
+                for d in devices_for_user(u,confirmed=True):
+                    device=verify_token(u,d.persistent_id,f.cleaned_data['otp'])
+                    if device: break
+            if device: login(request,u); otp_login(request,device); return redirect('office')
+            f.add_error(None,'Unable to verify office sign-in.')
+    return screen(request,'Office secure sign in',form=f,action='Verify and sign in')
+@login_required
+def workspace(request):
+    p=Provider.objects.filter(user=request.user).exclude(status='revoked').first()
+    if not p: return HttpResponseForbidden('Access denied')
+    return screen(request,'Your provider workspace',provider=p)
+def office_allowed(request): return request.user.is_authenticated and request.user.is_staff and request.user.is_verified()
+@require_http_methods(['GET'])
+def office(request):
+    if not office_allowed(request): return redirect('office_login') if not request.user.is_authenticated else HttpResponseForbidden('Office MFA required')
+    return screen(request,'Provider review office',providers=Provider.objects.select_related('user').order_by('-created')[:100],is_office=True)
+@require_POST
+def review(request,pk):
+    if not office_allowed(request): return HttpResponseForbidden('Office MFA required')
+    decision=request.POST.get('decision');
+    if decision not in ('approved','revoked'): return HttpResponseForbidden('Unknown review decision')
+    with transaction.atomic():
+        p=get_object_or_404(Provider,pk=pk)
+        if p.status=='revoked': return HttpResponseForbidden('Revoked account')
+        if Provider.objects.filter(pk=pk,status=p.status).update(status=decision)==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
+    return redirect('office')
+@require_POST
+def signout(request): logout(request); return redirect('home')
+@require_http_methods(['GET','POST'])
+def forgot(request):
+    f=EmailForm(request.POST or None)
+    if request.method=='POST' and f.is_valid():
+        email=f.cleaned_data['email'].strip().lower()
+        if rate(request,'reset',email,True) and (settings.RESEND_KEY or not settings.PUBLIC):
+            u=User.objects.filter(username=email,is_staff=False,is_active=True,provider__status__in=['pending','approved']).first()
+            if u:
+                try: send_secure_link(email,'reset',settings.ORIGIN+'/reset/?'+urlencode({'id':u.pk,'token':default_token_generator.make_token(u)}))
+                except (OSError,ValueError,RuntimeError): logging.getLogger(__name__).warning('Password recovery delivery unavailable')
+        return screen(request,'Check your email',notice='If an eligible account exists, password recovery instructions will arrive.')
+    return screen(request,'Recover provider access',form=f,action='Send recovery link')
+@require_http_methods(['GET','POST'])
+def reset(request):
+    src=request.POST if request.method=='POST' else request.GET
+    uid=src.get('id',''); token=src.get('token','')
+    u=User.objects.filter(pk=int(uid),is_staff=False,is_active=True,provider__status__in=['pending','approved']).first() if uid.isdecimal() and len(uid)<12 else None
+    if not u or not default_token_generator.check_token(u,token): return screen(request,'Link unavailable',notice='Request a new password recovery link.')
+    form=SetPasswordForm(u,request.POST or None)
+    if request.method=='POST' and form.is_valid():
+        with transaction.atomic():
+            u.refresh_from_db()
+            if not default_token_generator.check_token(u,token): return screen(request,'Link unavailable',notice='Request a new password recovery link.')
+            form.save()
+        return redirect('login')
+    return screen(request,'Choose a new password',form=form,action='Reset password',token=token,uid=uid)
+def health(request):
+    from django.db import connection
+    with connection.cursor() as c: c.execute('SELECT 1'); c.fetchone()
+    return HttpResponse('APT HEALTH ONBOARDING OK',content_type='text/plain')
+def css(request): return HttpResponse((Path(__file__).resolve().parent.parent/'static/health.css').read_text(),content_type='text/css')
