@@ -68,3 +68,18 @@ class PublicContractTests(TestCase):
         self.assertEqual(c.get('/office/').status_code,302)
         self.assertEqual(h['Cache-Control'],'no-store')
         self.assertEqual(h['Permissions-Policy'],'camera=(), microphone=(), geolocation=()')
+
+    @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
+    def test_office_real_form_csrf_and_mfa(self):
+        user=U.objects.create_user('test-office@example.invalid',password=PASSWORD,is_staff=True)
+        device=TOTPDevice.objects.create(user=user,name='test',confirmed=True)
+        otp=f'{TOTP(device.bin_key,device.step,device.t0,device.digits,device.drift).token():06d}'
+        client=Client(enforce_csrf_checks=True,HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
+        page=client.get('/office/login/')
+        self.assertEqual(page['Referrer-Policy'],'same-origin')
+        token=re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',page.content.decode()).group(1)
+        data={'csrfmiddlewaretoken':token,'username':user.username,'password':PASSWORD,'otp':otp}
+        self.assertEqual(client.post('/office/login/',data,HTTP_ORIGIN='https://unrelated.example.invalid').status_code,403)
+        self.assertEqual(client.post('/office/login/',data).status_code,403)
+        self.assertEqual(client.post('/office/login/',data,HTTP_REFERER='https://hospital.bjsub.com.ng/office/login/').status_code,302)
+        self.assertEqual(client.get('/office/').status_code,200)
