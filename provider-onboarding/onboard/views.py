@@ -64,7 +64,7 @@ class ProviderLogin(AuthenticationForm):
     def clean_username(self): return self.cleaned_data['username'].strip().lower()
 class OfficeLogin(ProviderLogin): otp=forms.CharField(label='Authenticator code',min_length=6,max_length=6,widget=forms.TextInput(attrs={'inputmode':'numeric','autocomplete':'one-time-code'}))
 def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,**ctx))
-def home(request): return screen(request,'Connected care. Secure beginnings.')
+def home(request): return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=settings.SIGNUPS_OPEN))
 def privacy(request): return screen(request,'Provider onboarding privacy notice',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
@@ -179,3 +179,4 @@ def health(request):
     with connection.cursor() as c: c.execute('SELECT 1'); c.fetchone()
     return HttpResponse('APT HEALTH ONBOARDING OK',content_type='text/plain')
 def css(request): return HttpResponse((Path(__file__).resolve().parent.parent/'static/health.css').read_text(),content_type='text/css')
+

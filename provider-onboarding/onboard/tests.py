@@ -47,11 +47,24 @@ class PublicContractTests(TestCase):
         import json
         from .mail import send_secure_link
         with override_settings(PUBLIC=True,RESEND_KEY='re_test_not_a_real_key'):
-            with patch('onboard.mail.urllib.request.urlopen') as mocked:
+            with patch('onboard.mail.urllib.request.build_opener') as builder:
+                mocked=builder.return_value.open
                 response=MagicMock(); response.status=200; response.read.return_value=b'{"id":"test-only"}'; mocked.return_value.__enter__.return_value=response
                 send_secure_link('candidate@example.invalid','verify','https://hospital.bjsub.com.ng/verify/?token=fictional')
-                req=mocked.call_args.args[0]; self.assertEqual(req.full_url,'https://api.resend.com/emails'); payload=json.loads(req.data); self.assertEqual(payload['to'],['candidate@example.invalid']); self.assertIn('health@notify.bjsub.com.ng',payload['from']); self.assertIn('fictional',payload['text'])
+                req=mocked.call_args.args[0]; self.assertEqual(req.full_url,'https://api.resend.com/emails'); self.assertEqual(req.get_header('User-agent'),'APT-Smart-Health/1.0'); payload=json.loads(req.data); self.assertEqual(payload['to'],['candidate@example.invalid']); self.assertIn('health@notify.bjsub.com.ng',payload['from']); self.assertIn('fictional',payload['text'])
     @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
     def test_https_and_secure_csrf(self):
         client=Client(HTTP_HOST='hospital.bjsub.com.ng'); self.assertEqual(client.get('/login/').status_code,301)
         response=client.get('/login/',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10'); self.assertEqual(response.status_code,200); self.assertTrue(response.cookies['apt_health_onboard_csrf']['secure']); self.assertEqual(response['Cache-Control'],'no-store')
+
+    @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
+    def test_public_home_closed(self):
+        c=Client(HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
+        h=c.get('/'); self.assertContains(h,'One platform. Six provider pathways.')
+        self.assertContains(h,'Registration is not yet open.')
+        self.assertContains(h,'/office/login/')
+        self.assertContains(c.get('/register/'),'Registration is not open yet')
+        self.assertContains(c.get('/healthz'),'APT HEALTH ONBOARDING OK')
+        self.assertEqual(c.get('/office/').status_code,302)
+        self.assertEqual(h['Cache-Control'],'no-store')
+        self.assertEqual(h['Permissions-Policy'],'camera=(), microphone=(), geolocation=()')
