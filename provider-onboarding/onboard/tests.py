@@ -29,9 +29,10 @@ class SignupTests(TestCase):
         c=Client(); email,raw=self.request(c); p=self.claim(c,email,raw); c.post('/logout/'); c.post('/forgot/',{'email':email}); query=parse_qs(urlparse(re.search(r'https?://\S+',mail.outbox[-1].body).group()).query); data={'id':query['id'][0],'token':query['token'][0],'new_password1':'New-test-passphrase-413!','new_password2':'New-test-passphrase-413!'}
         self.assertEqual(c.post('/reset/',data).status_code,302); self.assertContains(c.post('/reset/',data),'Link unavailable'); self.assertEqual(c.post('/login/',{'username':email.upper(),'password':'New-test-passphrase-413!'}).status_code,302)
         p.status='revoked'; p.save(); self.assertEqual(c.get('/workspace/').status_code,403)
+    @override_settings(OFFICE_OWNER_EMAIL='office@example.invalid')
     def test_office_mfa_approval(self):
         c=Client(); email,raw=self.request(c); p=self.claim(c,email,raw)
-        staff=U.objects.create_user('office@example.invalid',password=PASSWORD,is_staff=True); d=TOTPDevice.objects.create(user=staff,name='office',confirmed=True)
+        staff=U.objects.create_user('office@example.invalid',email='office@example.invalid',password=PASSWORD,is_staff=True); d=TOTPDevice.objects.create(user=staff,name='office',confirmed=True)
         web=Client(); web.force_login(staff); self.assertEqual(web.get('/office/').status_code,403); web.logout()
         otp=f'{TOTP(d.bin_key,d.step,d.t0,d.digits,d.drift).token():06d}'
         r=web.post('/office/login/',{'username':'office@example.invalid','password':PASSWORD,'otp':otp}); self.assertEqual(r.status_code,302); self.assertContains(web.get('/office/'),email)
@@ -62,7 +63,7 @@ class PublicContractTests(TestCase):
         c=Client(HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
         h=c.get('/'); self.assertContains(h,'One platform. Six provider pathways.')
         self.assertContains(h,'Registration is not yet open.')
-        self.assertContains(h,'/office/login/')
+        self.assertNotContains(h,'Office access'); self.assertNotContains(h,'/office/login/')
         self.assertContains(c.get('/register/'),'Registration is not open yet')
         self.assertContains(c.get('/healthz'),'APT HEALTH ONBOARDING OK')
         self.assertEqual(c.get('/office/').status_code,302)
@@ -70,8 +71,9 @@ class PublicContractTests(TestCase):
         self.assertEqual(h['Permissions-Policy'],'camera=(), microphone=(), geolocation=()')
 
     @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
+    @override_settings(OFFICE_OWNER_EMAIL='test-office@example.invalid')
     def test_office_real_form_csrf_and_mfa(self):
-        user=U.objects.create_user('test-office@example.invalid',password=PASSWORD,is_staff=True)
+        user=U.objects.create_user('test-office@example.invalid',email='test-office@example.invalid',password=PASSWORD,is_staff=True)
         device=TOTPDevice.objects.create(user=user,name='test',confirmed=True)
         otp=f'{TOTP(device.bin_key,device.step,device.t0,device.digits,device.drift).token():06d}'
         client=Client(enforce_csrf_checks=True,HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
@@ -83,3 +85,33 @@ class PublicContractTests(TestCase):
         self.assertEqual(client.post('/office/login/',data).status_code,403)
         self.assertEqual(client.post('/office/login/',data,HTTP_REFERER='https://hospital.bjsub.com.ng/office/login/').status_code,302)
         self.assertEqual(client.get('/office/').status_code,200)
+
+    @override_settings(OFFICE_OWNER_EMAIL='owner@example.invalid')
+    def test_unified_signin_owner_only(self):
+        owner=U.objects.create_user('owner@example.invalid',email='owner@example.invalid',password=PASSWORD,is_staff=True)
+        device=TOTPDevice.objects.create(user=owner,name='owner',confirmed=True)
+        other=U.objects.create_user('other@example.invalid',email='other@example.invalid',password=PASSWORD,is_staff=True)
+        other_device=TOTPDevice.objects.create(user=other,name='other',confirmed=True)
+        other_otp=f'{TOTP(other_device.bin_key,other_device.step,other_device.t0,other_device.digits,other_device.drift).token():06d}'
+        client=Client()
+        self.assertNotContains(client.get('/'),'Office access')
+        self.assertEqual(client.get('/office/mfa/').status_code,302)
+        self.assertEqual(client.post('/office/login/',{'username':other.username,'password':PASSWORD,'otp':other_otp}).status_code,200)
+        self.assertFalse(client.session.get('_auth_user_id'))
+        client.force_login(other)
+        self.assertNotContains(client.get('/'),'Office access')
+        self.assertEqual(client.get('/office/').status_code,403)
+        client.logout()
+        self.assertEqual(client.post('/login/',{'username':owner.username,'password':'invalid'}).status_code,200)
+        self.assertEqual(client.get('/office/mfa/').status_code,302)
+        self.assertRedirects(client.post('/login/',{'username':owner.username,'password':PASSWORD}),'/office/mfa/')
+        self.assertFalse(client.session.get('_auth_user_id'))
+        self.assertNotContains(client.get('/'),'Office access')
+        self.assertEqual(client.post('/office/mfa/',{'otp':'bad'}).status_code,200)
+        otp=f'{TOTP(device.bin_key,device.step,device.t0,device.digits,device.drift).token():06d}'
+        self.assertRedirects(client.post('/office/mfa/',{'otp':otp}),'/office/')
+        self.assertContains(client.get('/'),'Office access')
+        self.assertContains(client.get('/office/'),'Verified provider applications')
+        client.post('/logout/')
+        self.assertNotContains(client.get('/'),'Office access')
+        self.assertEqual(client.get('/office/').status_code,302)

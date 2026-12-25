@@ -63,8 +63,17 @@ class EmailForm(forms.Form): email=forms.EmailField(max_length=150)
 class ProviderLogin(AuthenticationForm):
     def clean_username(self): return self.cleaned_data['username'].strip().lower()
 class OfficeLogin(ProviderLogin): otp=forms.CharField(label='Authenticator code',min_length=6,max_length=6,widget=forms.TextInput(attrs={'inputmode':'numeric','autocomplete':'one-time-code'}))
-def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,**ctx))
-def home(request): return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=settings.SIGNUPS_OPEN))
+class OfficeCode(forms.Form):
+    otp=forms.RegexField(regex=r'^\d{6}$',label='Authenticator code',min_length=6,max_length=6,widget=forms.TextInput(attrs={'inputmode':'numeric','autocomplete':'one-time-code'}))
+def owner_account(user):
+    return bool(user.is_authenticated and user.is_active and user.is_staff and user.username.casefold()==settings.OFFICE_OWNER_EMAIL.casefold() and user.email.casefold()==settings.OFFICE_OWNER_EMAIL.casefold())
+def verified_device(user,code):
+    for device in devices_for_user(user,confirmed=True):
+        accepted=verify_token(user,device.persistent_id,code)
+        if accepted: return accepted
+    return None
+def screen(request,title,**ctx): return render(request,'screen.html',dict(title=title,public=settings.PUBLIC,office_link=office_allowed(request),**ctx))
+def home(request): return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=settings.SIGNUPS_OPEN,office_link=office_allowed(request)))
 def privacy(request): return screen(request,'Provider onboarding privacy notice',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
@@ -108,9 +117,33 @@ def signin(request):
         if not rate(request,'login',email): return screen(request,'Try again later',notice='Too many attempts. Try later.')
         if f.is_valid():
             u=f.get_user()
+            if owner_account(u):
+                # Password is verified, but there is no authenticated Office session until MFA succeeds.
+                logout(request)
+                request.session.cycle_key()
+                request.session['pending_office']={'id':u.pk,'hash':u.get_session_auth_hash(),'expires':int(timezone.now().timestamp())+300}
+                return redirect('office_mfa')
             if not u.is_staff and Provider.objects.filter(user=u).exclude(status='revoked').exists(): login(request,u); return redirect('workspace')
             f.add_error(None,'Unable to sign in.')
-    return screen(request,'Provider sign in',form=f,action='Sign in',forgot=True)
+    return screen(request,'Sign in to APT Smart Health',form=f,action='Sign in',forgot=True)
+@require_http_methods(['GET','POST'])
+def office_mfa(request):
+    pending=request.session.get('pending_office')
+    u=User.objects.filter(pk=pending.get('id')).first() if isinstance(pending,dict) and isinstance(pending.get('id'),int) else None
+    if not u or not owner_account(u) or pending.get('expires',0)<=int(timezone.now().timestamp()) or not hmac.compare_digest(pending.get('hash',''),u.get_session_auth_hash()):
+        request.session.pop('pending_office',None); return redirect('login')
+    f=OfficeCode(request.POST or None)
+    if request.method=='POST':
+        if not rate(request,'office-mfa',u.username):
+            request.session.pop('pending_office',None); return redirect('login')
+        if f.is_valid():
+            device=verified_device(u,f.cleaned_data['otp'])
+            if device:
+                request.session.pop('pending_office',None)
+                login(request,u,backend='django.contrib.auth.backends.ModelBackend'); otp_login(request,device)
+                return redirect('office')
+            f.add_error('otp','Unable to verify this code. Try the current code.')
+    return screen(request,'Verify your Authenticator',form=f,action='Verify and sign in')
 @require_http_methods(['GET','POST'])
 def office_login(request):
     f=OfficeLogin(request,data=request.POST or None)
@@ -118,11 +151,8 @@ def office_login(request):
         email=request.POST.get('username','').strip().lower()[:150]
         if not rate(request,'office',email): return screen(request,'Try again later',notice='Too many attempts.')
         if f.is_valid():
-            u=f.get_user(); device=None
-            if u.is_staff:
-                for d in devices_for_user(u,confirmed=True):
-                    device=verify_token(u,d.persistent_id,f.cleaned_data['otp'])
-                    if device: break
+            u=f.get_user()
+            device=verified_device(u,f.cleaned_data['otp']) if owner_account(u) else None
             if device: login(request,u); otp_login(request,device); return redirect('office')
             f.add_error(None,'Unable to verify office sign-in.')
     return screen(request,'Office secure sign in',form=f,action='Verify and sign in')
@@ -131,10 +161,10 @@ def workspace(request):
     p=Provider.objects.filter(user=request.user).exclude(status='revoked').first()
     if not p: return HttpResponseForbidden('Access denied')
     return screen(request,'Your provider workspace',provider=p)
-def office_allowed(request): return request.user.is_authenticated and request.user.is_staff and request.user.is_verified()
+def office_allowed(request): return owner_account(request.user) and request.user.is_verified()
 @require_http_methods(['GET'])
 def office(request):
-    if not office_allowed(request): return redirect('office_login') if not request.user.is_authenticated else HttpResponseForbidden('Office MFA required')
+    if not office_allowed(request): return redirect('login') if not request.user.is_authenticated else HttpResponseForbidden('Office MFA required')
     return screen(request,'Provider review office',providers=Provider.objects.select_related('user').order_by('-created')[:100],is_office=True)
 @require_POST
 def review(request,pk):

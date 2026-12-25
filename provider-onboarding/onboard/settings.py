@@ -7,6 +7,7 @@ PUBLIC=os.environ.get('HEALTH_ONBOARD_MODE')=='public'
 SIGNUPS_OPEN=os.environ.get('HEALTH_SIGNUPS_OPEN')=='1'
 RESEND_KEY=os.environ.get('HEALTH_RESEND_KEY','')
 ORIGIN='https://hospital.bjsub.com.ng' if PUBLIC else 'http://127.0.0.1:46185'
+OFFICE_OWNER_EMAIL='contact.aprotech@gmail.com'
 if PUBLIC and SIGNUPS_OPEN and not RESEND_KEY: raise RuntimeError('Mail service required before opening registration')
 ALLOWED_HOSTS=['hospital.bjsub.com.ng'] if PUBLIC else ['127.0.0.1','localhost']
 DEBUG=False
