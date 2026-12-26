@@ -110,7 +110,7 @@ class ProviderEvidence(models.Model):
     class Meta:
         constraints=[models.UniqueConstraint(fields=['provider','kind'],name='provider_unique_evidence_kind')]
 
-TEAM_ROLES=[('md_staff','MD Office staff'),('field_agent','APT official field agent'),('facility_admin','Facility administrator'),('reception','Reception'),('doctor_staff','Doctor (facility team)'),('nurse','Nursing'),('laboratory','Laboratory'),('pharmacy','Pharmacy'),('finance','Finance')]
+TEAM_ROLES=[('apt_md','APT Managing Director (company employee)'),('md_staff','MD Office staff'),('field_agent','APT official field agent'),('facility_admin','Facility administrator'),('reception','Reception'),('doctor_staff','Doctor (facility team)'),('nurse','Nursing'),('laboratory','Laboratory'),('pharmacy','Pharmacy'),('finance','Finance')]
 class TeamMember(models.Model):
     user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     provider=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.PROTECT,related_name='team_members')

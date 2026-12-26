@@ -2,7 +2,7 @@
 from django import forms
 from .models import ROLES
 DESIGNATIONS={
- 'hospital':[('cmd','Chief Medical Director (CMD)'),('hospital_md','Managing Director (MD)'),('hospital_medical_director','Medical Director'),('hospital_admin','Authorised hospital administrator')],
+ 'hospital':[('cmd','Chief Medical Director (CMD)'),('hospital_md','Managing Director (administrative representative)'),('hospital_medical_director','Medical Director (MD)'),('hospital_admin','Authorised hospital administrator')],
  'clinic':[('ic','Clinic In-Charge (IC)'),('clinic_md','Medical Director / clinician in charge'),('clinic_admin','Authorised clinic administrator')],
  'doctor':[('private_doctor','Independent doctor / practice owner')],
  'lab':[('lab_director','Laboratory director / scientist in charge'),('lab_admin','Authorised laboratory representative')],

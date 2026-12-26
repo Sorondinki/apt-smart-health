@@ -20,7 +20,7 @@ from .views import office_allowed,owner_account,rate,digest,OfficeCode,verified_
 from .verification import valid
 from .mail import send_secure_link
 U=get_user_model()
-INTERNAL={'md_staff','field_agent'}
+INTERNAL={'apt_md','md_staff','field_agent'}
 FACILITY={'hospital','clinic','lab','pharmacy'}
 FACILITY_ROLES={r for r,_ in TEAM_ROLES}-INTERNAL
 def member_for(user):
@@ -183,6 +183,7 @@ def workspace(request):
     if not verified(request):return require_mfa_redirect(request)
     if office_allowed(request):return redirect('office')
     p=facility_for(request.user); member=member_for(request.user)
+    if member and member.role=='apt_md' and not member.provider_id:return redirect('apt_management')
     from .identity import title,kind
     return render(request,'operations_workspace.html',ctx(request,provider=p,member=member,department=member.get_role_display() if member else 'Facility management',provider_title=title(p) if p else '',provider_category=kind(p) if p else ''))
 def counterparties(user):
@@ -196,9 +197,11 @@ def counterparties(user):
         for m in TeamMember.objects.filter(provider__isnull=True,status='active').select_related('user'):add(m.user,m.name+' · '+m.get_role_display())
     else:
         owner=U.objects.filter(username__iexact=settings.OFFICE_OWNER_EMAIL,email__iexact=settings.OFFICE_OWNER_EMAIL,is_staff=True,is_active=True).first()
-        if owner:add(owner,'APT Managing Director')
+        if owner:add(owner,'APT Founder / Super Admin')
         member=member_for(user);p=facility_for(user) or (member.provider if member else None)
         if member and member.role in INTERNAL:
+            for colleague in TeamMember.objects.filter(provider__isnull=True,status='active').select_related('user'):
+                if member.role=='apt_md' or colleague.role=='apt_md':add(colleague.user,colleague.name+' · '+colleague.get_role_display())
             for fac in Provider.objects.filter(role__in=FACILITY,status='approved').select_related('user'):add(fac.user,fac.label)
         elif p:
             add(p.user,p.label+' · Facility administrator')

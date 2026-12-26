@@ -30,7 +30,7 @@ class OperationsTests(TestCase):
         self.assertRedirects(a.get('/operations/workspace/'),'/operations/mfa/',fetch_redirect_response=False)
         self.assertEqual(a.post('/operations/mfa/',{'action':'enrol','password':PW}).status_code,302)
         d=TOTPDevice.objects.get(user=m.user);self.assertEqual(a.post('/operations/mfa/',{'otp':otp(d)}).status_code,302)
-        self.assertContains(a.get('/operations/workspace/'),'Authenticator verified')
+        self.assertContains(a.get('/operations/workspace/',follow=True),'Authenticator verified')
         return a,m
     def facility(self,email):
         u=U.objects.create_user(email,email=email,password=PW)
@@ -41,7 +41,7 @@ class OperationsTests(TestCase):
         d=TOTPDevice.objects.get(user=u);self.assertEqual(a.post('/operations/mfa/',{'otp':otp(d)}).status_code,302)
         return a,p
     def test_invitation_and_governance(self):
-        self.assertContains(self.office.get('/office/'),'MD EXECUTIVE OFFICE')
+        self.assertContains(self.office.get('/office/'),'FOUNDER EXECUTIVE OFFICE')
         self.assertEqual(Client().get('/operations/team/').status_code,302)
         token=self.invite(self.office,'agent@example.invalid','field_agent');agent,m=self.claim(token)
         self.assertContains(self.office.get('/operations/team/'),'agent@example.invalid')
@@ -110,3 +110,25 @@ class OperationsTests(TestCase):
         self.assertEqual(self.office.post(base+'decision/',{'action':'end'}).status_code,302)
         self.assertEqual(agent.get(base+'events/').status_code,403)
         self.assertEqual(ConferenceSignal.objects.count(),0)
+
+    def test_distinct_company_managing_director(self):
+        self.assertRedirects(self.office.get('/super-admin/'),'/office/',fetch_redirect_response=False)
+        self.assertContains(self.office.get('/office/'),'Founder · Super Admin Command Center')
+        self.assertEqual(self.office.get('/management/').status_code,403)
+        md,m=self.claim(self.invite(self.office,'md@example.invalid','apt_md'))
+        self.assertRedirects(md.get('/operations/workspace/'),'/management/',fetch_redirect_response=False)
+        self.assertContains(md.get('/management/'),'APT company employee')
+        self.assertNotContains(md.get('/management/'),'Office access')
+        self.assertEqual(md.get('/super-admin/').status_code,403)
+        for url in ['/office/','/office/security/','/office/health-commercial/','/office/healthcare/','/office/professional-licences/']:
+            self.assertEqual(md.get(url).status_code,403)
+        self.assertEqual(md.post('/operations/team/',{'name':'Bad','email':'bad@example.invalid','role':'apt_md','confirmed':'on'}).status_code,302)
+        self.assertEqual(TeamInvitation.objects.count(),1)
+        agent,a=self.claim(self.invite(self.office,'agent@example.invalid','field_agent'))
+        self.assertEqual(agent.get('/management/').status_code,403)
+        self.assertContains(md.get('/operations/communications/'),f'<option value="{a.user_id}">')
+        fac,p=self.facility('facility@example.invalid')
+        self.assertEqual(fac.get('/management/').status_code,403)
+        self.assertContains(fac.post('/operations/team/',{'name':'Test escalation','email':'evil@example.invalid','role':'apt_md','confirmed':'on'}),'Select a valid choice')
+        self.assertEqual(self.office.post(f'/operations/team/{m.pk}/status/',{'action':'suspended'}).status_code,302)
+        self.assertEqual(md.get('/management/').status_code,403)

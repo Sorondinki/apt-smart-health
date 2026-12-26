@@ -193,7 +193,7 @@ def office(request):
         provider.evidence_ready=ready(provider) and profile_complete(provider)
         provider.leadership_title=title(provider);provider.kind_label=kind(provider)
     from .operations import directory_context
-    return screen(request,'Managing Director · Command Center',providers=providers,is_office=True,hq=directory_context(),provider_page=provider_page,provider_roles=ROLES,role_filter=role,status_filter=status,search_filter=query)
+    return screen(request,'Founder · Super Admin Command Center',providers=providers,is_office=True,hq=directory_context(),provider_page=provider_page,provider_roles=ROLES,role_filter=role,status_filter=status,search_filter=query)
 @require_POST
 def review(request,pk):
     if not office_allowed(request): return HttpResponseForbidden('Office MFA required')

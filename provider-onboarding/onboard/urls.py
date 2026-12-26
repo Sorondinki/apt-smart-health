@@ -35,3 +35,6 @@ urlpatterns += [path('provider-registration.js',registration_js)]
 
 from . import office_security as sec
 urlpatterns += [path("office/security/",sec.security,name="office_security")]
+
+from . import management_office as management
+urlpatterns += [path('super-admin/',management.super_admin,name='super_admin'),path('management/',management.management,name='apt_management')]

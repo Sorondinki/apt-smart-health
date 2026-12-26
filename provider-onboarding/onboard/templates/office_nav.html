@@ -1,4 +1,4 @@
-{% if office_link %}{% if request.path|slice:":8" == "/office/" or request.path|slice:":12" == "/operations/" %}<aside class="md-office-nav" aria-label="Managing Director navigation"><div class="md-nav-heading"><span class="eyebrow">APT · PRIVATE OFFICE</span><h2>MD workspace</h2><p>Manage your platform in one place.</p></div><input type="checkbox" id="md-office-menu" class="md-menu-toggle"><label for="md-office-menu" class="md-menu-label">Office sections <span aria-hidden="true">☰</span></label><nav aria-label="Office sections">
+{% if office_link %}{% if request.path|slice:":8" == "/office/" or request.path|slice:":12" == "/operations/" %}<aside class="md-office-nav" aria-label="Super Admin navigation"><div class="md-nav-heading"><span class="eyebrow">APT · PRIVATE OFFICE</span><h2>Super Admin workspace</h2><p>Manage your platform in one place.</p></div><input type="checkbox" id="md-office-menu" class="md-menu-toggle"><label for="md-office-menu" class="md-menu-label">Office sections <span aria-hidden="true">☰</span></label><nav aria-label="Office sections">
 <div class="md-nav-group"><h3>Overview</h3>
 <a href="/office/"{% if request.path == "/office/" and request.GET.section != "providers" %} aria-current="page"{% endif %}>Dashboard</a>
 </div>
@@ -12,9 +12,9 @@
 <a href="/office/#office-video-test"{% if request.path == "/office/consultation/create/" %} aria-current="page"{% endif %}>Private video test</a>
 </div>
 <div class="md-nav-group"><h3>People & coordination</h3>
-<a href="/operations/team/"{% if request.path == "/operations/team/" %} aria-current="page"{% endif %}>MD staff & official agents</a>
+<a href="/operations/team/"{% if request.path == "/operations/team/" %} aria-current="page"{% endif %}>APT leadership, staff & official agents</a>
 <a href="/operations/communications/"{% if request.path == "/operations/communications/" %} aria-current="page"{% endif %}>Executive hotline</a>
-<a href="/operations/conferences/"{% if request.path|slice:":24" == "/operations/conferences/" %} aria-current="page"{% endif %}>MD conferences</a>
+<a href="/operations/conferences/"{% if request.path|slice:":24" == "/operations/conferences/" %} aria-current="page"{% endif %}>Executive conferences</a>
 </div>
 <div class="md-nav-group"><h3>Subscription & revenue</h3>
 <a href="/office/health-commercial/"{% if request.path == "/office/health-commercial/" or request.path|slice:":21" == "/office/health-plans/" or request.path|slice:":22" == "/office/health-quotes/" %} aria-current="page"{% endif %}>Plans, quotes & payments</a>
