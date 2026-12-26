@@ -53,6 +53,7 @@ class CommercialTests(TestCase):
         self.assertEqual(self.client.post(f'/provider/billing/{q.uid}/action/',{'action':'accept','confirmed':'yes'}).status_code,302)
         self.assertEqual(self.client.post(f'/office/health-quotes/{q.uid}/',{'action':'verify_payment','amount':'15000','reference':'TEST','confirmed':'on'}).status_code,403)
         url=f'/office/health-quotes/{q.uid}/'
+        self.assertContains(self.office.get(url),'href="/office/health-commercial/" aria-current="page"')
         self.assertContains(self.office.post(url,{'action':'verify_payment','amount':'14000','reference':'TEST','confirmed':'on'}),'Amount must match')
         self.assertFalse(HealthSubscription.objects.exists())
         self.assertEqual(self.office.post(url,{'action':'verify_payment','amount':'15000','reference':'TEST','confirmed':'on'}).status_code,302)
@@ -79,3 +80,22 @@ class CommercialTests(TestCase):
         self.p.refresh_from_db();self.assertTrue(self.p.profile_verified)
         hospital_plan=HealthPlan.objects.get(segment='hospital',level='starter')
         self.assertContains(self.client.post('/provider/billing/',{'plan':str(hospital_plan.pk),'months':'1'}),'Select a valid choice')
+
+    def test_owner_shared_office_navigation(self):
+        paths=['/office/','/office/?section=providers','/office/provider-invite/','/office/healthcare/','/office/professional-licences/','/operations/team/','/operations/communications/','/operations/conferences/','/office/health-commercial/']
+        plan=HealthPlan.objects.first()
+        for path in paths+[f'/office/health-plans/{plan.pk}/']:
+            with self.subTest(path=path):
+                page=self.office.get(path)
+                self.assertContains(page,'class="md-office-nav"')
+                self.assertContains(page,'aria-current="page"')
+                for link in paths:
+                    if '?' not in link:self.assertContains(page,link)
+        registry=self.office.get('/office/?section=providers')
+        self.assertContains(registry,'Verified provider applications')
+        self.assertNotContains(registry,'30-day platform activity')
+        self.assertContains(self.office.get('/office/'),'30-day platform activity')
+        self.assertNotContains(self.client.get('/workspace/'),'class="md-office-nav"')
+        self.assertNotContains(Client().get('/'),'class="md-office-nav"')
+        for url in ['/office/health-commercial/','/office/professional-licences/']:
+            self.assertEqual(self.client.get(url).status_code,403)
