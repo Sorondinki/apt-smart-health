@@ -1,0 +1,24 @@
+{% extends "consultation_base.html" %}
+{% block title %}Security &amp; 2FA | APT Smart Health{% endblock %}
+{% block content %}
+<main class="page"><section class="card">
+<span class="eyebrow">MD SECURITY · PRIVATE</span>
+<h1>Security &amp; 2FA</h1>
+<p>Manage the Authenticator that protects your Office account.</p>
+{% if rotated %}<p class="success" role="status"><strong>Authenticator updated successfully.</strong> Keep the new entry and remove the replaced entry from your old device. Your other sessions using the old entry will require verification again.</p>{% endif %}
+{% if notice %}<p class="warn" role="alert">{{notice}}</p>{% endif %}
+{% if setup_key %}
+<h2>Step 2 of 2 · Connect your new Authenticator</h2>
+<p>In Google Authenticator, tap <strong>+ → Enter a setup key</strong>. Name it <strong>APT Smart Health</strong>, select <strong>Time based</strong>, and enter this private key. Do not share it or take a screenshot.</p>
+<p><label for="setup-key">Setup key (private)</label><input id="setup-key" readonly value="{{setup_key}}" autocomplete="off" spellcheck="false"></p>
+<p>Enter a fresh six-digit code from the new app. This setup expires in five minutes; your existing device stays active until verification succeeds.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="nonce" value="{{nonce}}">{{form.as_p}}<button class="button primary">Verify &amp; replace Authenticator</button></form>
+<form method="post">{% csrf_token %}<button class="button secondary" name="action" value="cancel">Cancel setup</button></form>
+{% else %}
+<h2>Step 1 of 2 · Verify current access</h2>
+<p>Your current Authenticator is active. To replace it, confirm your Office password and a fresh code from the existing app.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">{{form.as_p}}<button class="button primary">Set up new Authenticator</button></form>
+<p class="muted">Lost access to every existing Authenticator? Use the trusted server recovery procedure. Never disable 2FA to recover access.</p>
+{% endif %}
+</section></main>
+{% endblock %}

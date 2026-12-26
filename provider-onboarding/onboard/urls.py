@@ -32,3 +32,6 @@ from django.http import HttpResponse
 from pathlib import Path
 def registration_js(request):return HttpResponse((Path(__file__).resolve().parent.parent/'static/provider-registration.js').read_text(),content_type='application/javascript')
 urlpatterns += [path('provider-registration.js',registration_js)]
+
+from . import office_security as sec
+urlpatterns += [path("office/security/",sec.security,name="office_security")]

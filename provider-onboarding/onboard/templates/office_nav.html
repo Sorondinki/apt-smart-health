@@ -19,4 +19,7 @@
 <div class="md-nav-group"><h3>Subscription & revenue</h3>
 <a href="/office/health-commercial/"{% if request.path == "/office/health-commercial/" or request.path|slice:":21" == "/office/health-plans/" or request.path|slice:":22" == "/office/health-quotes/" %} aria-current="page"{% endif %}>Plans, quotes & payments</a>
 </div>
+<div class="md-nav-group"><h3>Account &amp; security</h3>
+<a href="/office/security/"{% if request.path == "/office/security/" %} aria-current="page"{% endif %}>Security &amp; 2FA</a>
+</div>
 </nav></aside>{% endif %}{% endif %}
