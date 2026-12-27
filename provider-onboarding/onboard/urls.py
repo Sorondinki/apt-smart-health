@@ -38,3 +38,6 @@ urlpatterns += [path("office/security/",sec.security,name="office_security")]
 
 from . import management_office as management
 urlpatterns += [path('super-admin/',management.super_admin,name='super_admin'),path('management/',management.management,name='apt_management')]
+
+from . import office_recovery as recovery
+urlpatterns += [path('office/mfa/recover/', recovery.recover, name='office_recovery'),path('office-recovery.js', recovery.js, name='office_recovery_js')]

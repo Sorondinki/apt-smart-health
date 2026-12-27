@@ -154,7 +154,7 @@ def office_mfa(request):
                 login(request,u,backend='django.contrib.auth.backends.ModelBackend'); otp_login(request,device)
                 return redirect('office')
             f.add_error('otp','Unable to verify this code. Try the current code.')
-    return screen(request,'Verify your Authenticator',form=f,action='Verify and sign in')
+    return screen(request,'Verify your Authenticator',form=f,action='Verify and sign in',office_recovery=True)
 @require_http_methods(['GET','POST'])
 def office_login(request):
     f=OfficeLogin(request,data=request.POST or None)
