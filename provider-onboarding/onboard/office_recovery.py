@@ -57,7 +57,7 @@ def page(request,p=None,form=None,notice=None):
     setup=p and p.get('stage')=='setup'
     response=render(request,'office_recovery.html',{'title':'Recover Founder Authenticator','stage':p.get('stage') if p else 'start','form':form if form is not None else NewCode() if setup else RecoveryCode() if p else None,'setup_key':base64.b32encode(bytes.fromhex(new_key(p))).decode('ascii').rstrip('=') if setup else None,'nonce':p.get('nonce') if p else None,'notice':notice})
     response['Cache-Control']='no-store'
-    response['Referrer-Policy']='no-referrer'
+    response['Referrer-Policy']='same-origin'
     return response
 
 @require_http_methods(['GET','POST'])

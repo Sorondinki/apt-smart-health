@@ -101,3 +101,30 @@ class RecoveryTest(TestCase):
         self.owner.set_password('Fixture-New-Office-987!');self.owner.save()
         self.assertEqual(self.verify(self.client,code).status_code,302)
         self.assertEqual(TOTPDevice.objects.filter(user=self.owner,confirmed=True).count(),1)
+
+    @override_settings(PUBLIC=True,ALLOWED_HOSTS=['hospital.bjsub.com.ng'],SIGNUPS_OPEN=False,RESEND_KEY='re_fixture',SESSION_COOKIE_SECURE=True,CSRF_COOKIE_SECURE=True,SECURE_SSL_REDIRECT=True,SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https'))
+    def test_https_browser_form_keeps_csrf_and_recovers(self):
+        host='https://hospital.bjsub.com.ng'
+        c=Client(enforce_csrf_checks=True,HTTP_HOST='hospital.bjsub.com.ng',HTTP_X_FORWARDED_PROTO='https',HTTP_X_REAL_IP='203.0.113.10')
+        def form_token(path):
+            page=c.get(path)
+            self.assertEqual(page.status_code,200)
+            self.assertEqual(page['Referrer-Policy'],'same-origin')
+            return re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"',page.content.decode()).group(1)
+        def post(path,payload):
+            return c.post(path,dict(payload,csrfmiddlewaretoken=form_token(path)),HTTP_ORIGIN=host,HTTP_REFERER=host+path)
+        self.assertEqual(post('/login/',{'username':self.owner.username,'password':PW}).status_code,302)
+        token=form_token(URL)
+        with patch('onboard.mail.send_office_recovery_code') as send:
+            self.assertEqual(c.post(URL,{'action':'send','csrfmiddlewaretoken':token},HTTP_ORIGIN='null').status_code,403)
+            self.assertEqual(c.post(URL,{'action':'send','csrfmiddlewaretoken':token},HTTP_ORIGIN='https://other.example.invalid').status_code,403)
+            self.assertEqual(c.post(URL,{'action':'send'},HTTP_ORIGIN=host).status_code,403)
+            send.assert_not_called()
+            self.assertEqual(post(URL,{'action':'send'}).status_code,302)
+            send.assert_called_once()
+            email_code=send.call_args.args[1]
+        self.assertEqual(post(URL,{'action':'verify','nonce':c.session[STATE]['nonce'],'code':email_code}).status_code,302)
+        self.assertEqual(post(URL,{'action':'confirm','nonce':c.session[STATE]['nonce'],'otp':self.newcode(c)}).status_code,302)
+        self.assertFalse(TOTPDevice.objects.filter(pk=self.old.pk).exists())
+        self.assertEqual(c.get('/office/').status_code,200)
+        self.assertEqual(c.get('/office/security/')['Referrer-Policy'],'same-origin')

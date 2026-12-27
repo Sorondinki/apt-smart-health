@@ -26,7 +26,7 @@ class ConfirmReplacement(OfficeCode):
 def page(request, **ctx):
     response = render(request, 'office_security.html', dict(title='Security & 2FA', office_link=office_allowed(request), is_office=True, **ctx))
     response['Cache-Control'] = 'no-store'
-    response['Referrer-Policy'] = 'no-referrer'
+    response['Referrer-Policy'] = 'same-origin'
     return response
 
 def pending_for(request):
