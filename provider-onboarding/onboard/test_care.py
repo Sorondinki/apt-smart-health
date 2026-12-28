@@ -57,6 +57,7 @@ class CareTests(TestCase):
         self.assertEqual(self.office.post('/office/healthcare/',{'action':'open_clinical','ready':'yes'}).status_code,302)
         pat=Client();pat.force_login(patient)
         starts=(timezone.localtime()+timedelta(hours=3)).replace(minute=0,second=0,microsecond=0)
+        self.assertEqual(doctor.post('/doctor/schedule/',{'start':starts.strftime('%Y-%m-%dT%H:%M'),'count':1}).status_code,302)
         self.assertEqual(pat.post(f'/appointment/request/{c.pk}/',{'starts':starts.strftime('%Y-%m-%dT%H:%M')}).status_code,302)
         a=Appointment.objects.get(patient=p)
         outsider=Client(); outsider.force_login(U.objects.create_user('outsider@example.invalid',password=PW))

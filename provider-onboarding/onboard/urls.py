@@ -41,3 +41,9 @@ urlpatterns += [path('super-admin/',management.super_admin,name='super_admin'),p
 
 from . import office_recovery as recovery
 urlpatterns += [path('office/mfa/recover/', recovery.recover, name='office_recovery'),path('office-recovery.js', recovery.js, name='office_recovery_js')]
+
+from . import facility_directory as directory
+urlpatterns += [path('facility/directory/',directory.directory,name='facility_directory'),path('facility/directory/<int:pk>/',directory.branch_detail,name='facility_branch'),path('facility/directory/<int:pk>/state/',directory.state,name='facility_directory_state')]
+
+from . import doctor_schedule as appointments
+urlpatterns += [path('doctor/schedule/',appointments.schedule,name='doctor_schedule'),path('doctor/schedule/<int:pk>/close/',appointments.close,name='doctor_slot_close')]

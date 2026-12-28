@@ -110,6 +110,7 @@ class RecordsTests(TestCase):
         CareControl.objects.update(clinical_video=False)
         self.assertContains(Client().get('/patient/'),'Fictional facility address')
         starts=(timezone.localtime()+timedelta(hours=3)).replace(minute=0,second=0,microsecond=0)
+        self.assertEqual(self.dc.post('/doctor/schedule/',{'start':starts.strftime('%Y-%m-%dT%H:%M'),'count':1}).status_code,302)
         data={'starts':starts.strftime('%Y-%m-%dT%H:%M'),'mode':'in_person','facility':str(l.pk)}
         self.assertContains(self.pt.post(f'/appointment/request/{self.doc.pk}/',data),'consent to share')
         data['facility_consent']='on'

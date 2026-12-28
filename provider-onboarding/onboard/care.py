@@ -133,7 +133,10 @@ class Book(forms.Form):
     facility_consent=forms.BooleanField(required=False,label='For an in-person appointment, I agree to share my name, clinician and appointment time with the selected facility reception team.')
     def __init__(self,doctor,*args,**kwargs):
         from .facility import active_links
+        from .doctor_schedule import future_slots
         super().__init__(*args,**kwargs)
+        self.doctor=doctor
+        self.fields["starts"].widget.choices=[("","Select a published time")]+[(timezone.localtime(slot.starts).strftime("%Y-%m-%dT%H:%M"),timezone.localtime(slot.starts).strftime("%a %d %b %Y · %H:%M WAT")) for slot in future_slots(doctor)[:1500]]
         self.links={str(l.pk):l for l in active_links(doctor)}
         self.fields['mode'].choices=([('video','Private video consultation')] if clinical_open() else [])+([('in_person','In-person appointment')] if self.links else [])
         self.fields['facility'].choices=[('','No facility (video only)')]+[(str(l.pk),l.provider.label+' · '+l.visit_address) for l in self.links.values()]
@@ -143,10 +146,12 @@ class Book(forms.Form):
         if mode=='video' and data.get('facility'):raise forms.ValidationError('Choose no facility for a video consultation.')
         if mode=='in_person' and (data.get('facility') not in self.links or not data.get('facility_consent')):raise forms.ValidationError('Choose the facility and consent to share scheduling details.')
         data['mode']=mode;return data
-    starts=forms.DateTimeField(label='Preferred consultation date and time (WAT)',widget=forms.DateTimeInput(attrs={'type':'datetime-local','step':'1800'},format='%Y-%m-%dT%H:%M'))
+    starts=forms.DateTimeField(label='Published consultation time (WAT)',widget=forms.Select())
     def clean_starts(self):
         d=self.cleaned_data['starts'];now=timezone.now()
-        if d<now+timedelta(minutes=15) or d>now+timedelta(days=30) or d.minute%30 or d.second:raise forms.ValidationError('Choose a half-hour slot between 15 minutes and 30 days from now.')
+        if d<now+timedelta(minutes=15) or d>now+timedelta(days=30) or d.minute%30 or d.second or d.microsecond:raise forms.ValidationError('Choose a half-hour slot between 15 minutes and 30 days from now.')
+        from .doctor_schedule import future_slots
+        if not future_slots(self.doctor).filter(starts=d).exists():raise forms.ValidationError('This time is not published or has already been requested. Choose another slot.')
         return d
 @login_required
 @require_http_methods(['GET','POST'])
@@ -158,15 +163,19 @@ def booking(request,pk):
     if request.method=='POST' and f.is_valid():
         if not rate(request,'appointment',request.user.email):return HttpResponseForbidden('Try later')
         with transaction.atomic():
-            if Appointment.objects.filter(patient=p,doctor=c,starts=f.cleaned_data['starts'],status__in=['requested','accepted']).exists():f.add_error(None,'You already requested this slot.')
+            from .doctor_schedule import future_slots
+            starts=f.cleaned_data['starts']
+            if not doctor_ready(c) or not future_slots(c).filter(starts=starts).exists():f.add_error(None,'This time is no longer available. Choose another slot.')
+            elif Appointment.objects.filter(patient=p,starts=starts,status__in=['requested','accepted']).exists():f.add_error(None,'You already have an appointment request or booking at this time.')
             else:
                 mode=f.cleaned_data['mode'];link=f.links.get(f.cleaned_data.get('facility')) if mode=='in_person' else None
+                if mode=='video' and not clinical_open():return HttpResponseForbidden('Video consultation is not currently available')
                 if link:
                     link.refresh_from_db()
                     if not active_link(link):return HttpResponseForbidden('Facility affiliation no longer available')
                 Appointment.objects.create(uid=uuid.uuid4(),patient=p,doctor=c,starts=f.cleaned_data['starts'],mode=mode,facility=link.provider if link else None,visit_address=link.visit_address if link else '',facility_consent_at=timezone.now() if link else None)
                 return redirect('patient_dashboard')
-    return template(request,'care_form.html',title='Request consultation with '+c.name,form=f,button='Request appointment',notice='The doctor must confirm the appointment. Discuss your health during the private consultation, not in this scheduling form.')
+    return template(request,'care_form.html',title='Request consultation with '+c.name,form=f,button='Request appointment',notice='Choose a time published by the doctor. Your request reserves it until the doctor responds or you cancel. Do not submit medical details here; use the private consultation.')
 def scope(request,a):
     if not request.user.is_authenticated:return None
     if a.patient.user_id==request.user.pk:return 'patient'
@@ -182,9 +191,12 @@ def decide(request,uid):
         from .facility import appointment_available
         if role=='patient' and action=='cancel' and a.status in ['requested','accepted']:a.status='cancelled'
         elif role=='doctor' and action=='accept' and a.status=='requested' and a.starts>timezone.now() and appointment_available(a):
-            if Appointment.objects.filter(doctor=a.doctor,status='accepted',starts=a.starts).exclude(pk=a.pk).exists():return HttpResponseForbidden('Time already reserved')
+            if Appointment.objects.filter(doctor=a.doctor,status='accepted',starts=a.starts).exclude(pk=a.pk).exists() or Appointment.objects.filter(patient=a.patient,status='accepted',starts=a.starts).exclude(pk=a.pk).exists():return HttpResponseForbidden('Time already reserved')
             a.status='accepted'
         elif role=='doctor' and action=='decline' and a.status=='requested':a.status='declined'
+        elif role=='doctor' and action=='cancel' and a.status=='accepted' and a.starts>timezone.now():
+            if ConsultationRoom.objects.filter(appointment=a,ended=False,expires__gt=timezone.now()).exists():return HttpResponseForbidden('A consultation is active')
+            a.status='cancelled'
         elif role=='doctor' and action=='complete' and a.status=='accepted' and a.starts<=timezone.now():a.status='completed'
         else:return HttpResponseForbidden('Not permitted')
         a.save(update_fields=['status'])

@@ -276,3 +276,42 @@ class HealthSubscription(models.Model):
     begins=models.DateTimeField()
     ends=models.DateTimeField(db_index=True)
     created=models.DateTimeField(auto_now_add=True)
+
+# Internal organisation directory. Addresses and capacity are administrative
+# records, not a public facility licence or patient/bed assignment.
+class FacilityBranch(models.Model):
+    provider=models.ForeignKey(Provider,on_delete=models.PROTECT,related_name='branches')
+    name=models.CharField(max_length=80)
+    name_key=models.CharField(max_length=160,editable=False)
+    address=models.CharField(max_length=180)
+    active=models.BooleanField(default=True)
+    created=models.DateTimeField(auto_now_add=True)
+    updated=models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['provider','name_key'],name='health_unique_branch_name')]
+        ordering=['name','pk']
+    def __str__(self): return self.name
+
+DEPARTMENT_KINDS=[('administration','Administration'),('reception','Reception / registration'),('outpatient','Outpatient department'),('emergency','Emergency department'),('ward','Inpatient ward'),('theatre','Theatre'),('laboratory','Laboratory'),('pharmacy','Pharmacy'),('imaging','Imaging / radiology'),('maternity','Maternity'),('finance','Finance'),('support','Support services'),('other','Other department')]
+class FacilityDepartment(models.Model):
+    branch=models.ForeignKey(FacilityBranch,on_delete=models.PROTECT,related_name='departments')
+    name=models.CharField(max_length=80)
+    name_key=models.CharField(max_length=160,editable=False)
+    kind=models.CharField(max_length=20,choices=DEPARTMENT_KINDS)
+    installed_beds=models.PositiveIntegerField(default=0)
+    active=models.BooleanField(default=True)
+    created=models.DateTimeField(auto_now_add=True)
+    updated=models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['branch','name_key'],name='health_unique_department_name'),models.CheckConstraint(condition=models.Q(installed_beds__lte=10000)&(models.Q(kind='ward')|models.Q(installed_beds=0)),name='health_ward_capacity_only')]
+        ordering=['name','pk']
+    def __str__(self): return self.name
+
+class DoctorAppointmentSlot(models.Model):
+    doctor=models.ForeignKey(ClinicalCredential,on_delete=models.PROTECT,related_name='appointment_slots')
+    starts=models.DateTimeField(db_index=True)
+    active=models.BooleanField(default=True)
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=['doctor','starts'],name='health_unique_doctor_slot')]
+        ordering=['starts','pk']
