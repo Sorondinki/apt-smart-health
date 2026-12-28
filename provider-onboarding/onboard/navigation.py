@@ -18,36 +18,42 @@ SERVICES = {
         ('Branches, departments and wards','Maintain your own facility directory and installed physical-bed counts.','/facility/directory/'),
         ('Clinician roster','Link independently verified doctors to your facility.','/facility/clinicians/'),
         ('Reception appointments','Coordinate patient-authorised scheduling details.','/facility/appointments/'),
+        ('Reception check-in','Check in accepted, consented in-person appointments.','/facility/reception/'),
+        ('Ward management','Review actual bed occupancy and assign ward staff.','/facility/ward-management/'),
+        ('Doctor admission register','The verified treating clinician records admission and discharge.','/doctor/inpatient/'),
         ('Facility team','Manage authorised staff and operations access.','/operations/team/'),
-    ], 'Installed bed counts are not live occupancy or admission availability. Clinical information remains restricted to its authorised participants.'),
+    ], 'Ward availability reflects recorded physical bed occupancy, not a medical determination or guarantee of admission. Clinical information remains restricted to its authorised participants.'),
     'laboratory-pharmacy': ('RX','Laboratory & pharmacy','Patient-authorised clinical orders and referral responses by verified professionals.', [
         ('Laboratory pathway','Register an authorised laboratory representative and submit credentials.','/pathways/lab/'),
         ('Pharmacy pathway','Register an authorised pharmacy representative and submit credentials.','/pathways/pharmacy/'),
         ('Professional verification','Individually verified practising credentials are required.','/provider/evidence/professional-licence/'),
         ('Assigned requests','Review only the assigned, patient-authorised requests.','/clinical/service/inbox/'),
     ], 'The platform does not prescribe, diagnose or dispense. Only licensed professionals may deliver those services.'),
-    'nursing-triage': ('NR','Nursing & triage','Authorised facility staff have private operational accounts. Clinical triage workflows are not yet available.', [
+    'nursing-triage': ('NR','Nursing & triage','Authorised ward nursing teams coordinate assigned patient logistics. Clinical assessment remains the responsibility of verified practitioners.', [
         ('Facility team','A verified institution can invite authorised team members.','/operations/team/'),
         ('Team workspace','Sign in to access your assigned operational functions.','/operations/workspace/'),
+        ('Nurse Station','Review only assigned ward visits with current patient permission.','/facility/nurse-station/'),
     ], 'This page does not perform triage. Seek qualified local medical care if urgent.'),
     'patient-records': ('EHR','Patient records','Private clinician-authored appointment records under explicit patient permission.', [
         ('My records','Patients can review records through their own account and Authenticator.','/clinical/history/'),
         ('My appointments','Access eligible appointment-linked records from the patient dashboard.','/patient/dashboard/'),
         ('Doctor workspace','Treating doctors use their verified account to manage consented records.','/doctor/dashboard/'),
     ], 'No provider enrolment, paid listing or platform administration role grants access to private medical information.'),
-    'finance-billing': ('FIN','Finance & billing','Review provider software subscription options and verified quotations.', [
+    'finance-billing': ('FIN','Finance & billing','Keep healthcare invoices and documented patient payments separate from APT software subscriptions.', [
         ('Subscription plans','Compare the applicable software plans.','/plans/'),
-        ('Provider billing','Manage your own institution or practice quotations and billing.','/provider/billing/'),
+        ('Provider subscriptions','Manage your institution or practice software quotations and subscriptions.','/provider/billing/'),
+        ('Healthcare finance','Prepare authorised patient invoices and record verified manual payments.','/facility/finance/'),
+        ('My patient bills','Review your own invoices, documented payments and receipts.','/patient/billing/'),
         ('Provider workspace','View your account and verification status.','/workspace/'),
-    ], 'Clinical billing, patient payments and financial reporting are not represented as available until their actual workflows are ready.'),
+    ], 'Document only actual payments received by the healthcare provider. This is not a payment gateway or a clinical decision tool.'),
 }
 PATHWAYS = {
     'doctor': ('MD','Private Doctor','Independent practitioners and individual medical practices.',[
         'Verify your registered practice and representative profile.','Submit current professional evidence for independent review.','After clinical approval and Authenticator verification, manage appointments and consented patient records.']),
     'hospital': ('H+','Hospital','Hospitals and multidisciplinary healthcare facilities.',[
-        'Choose the institution category and authorised representative designation.','Complete independently reviewed organisation and professional evidence.','Verified facilities can maintain branches, departments, authorised staff, affiliated clinicians and reception appointments.']),
+        'Choose the institution category and authorised representative designation.','Complete independently reviewed organisation and professional evidence.','Verified facilities can maintain branches, departments, authorised staff, affiliated clinicians, reception check-in, ward occupancy and patient billing.']),
     'clinic': ('CL','Clinic','Outpatient and community health centres.',[
-        'Register your institution and authorised clinic representative.','Complete independent verification before accessing facility functions.','Manage your own authorised staff, branches, departments and linked clinicians.']),
+        'Register your institution and authorised clinic representative.','Complete independent verification before accessing facility functions.','Manage your own authorised staff, branches, departments, linked clinicians, reception and billing.']),
     'lab': ('LAB','Laboratory','Diagnostic laboratories and testing facilities.',[
         'Register the authorised organisation representative.','Complete the organisation and individual professional checks.','Receive only requests assigned to verified professionals and authorised by the patient.']),
     'pharmacy': ('RX','Pharmacy','Pharmacy and medication service providers.',[
@@ -90,4 +96,5 @@ def access_required(request,kind):
     else:
         raise ValueError('Unknown access category')
     founder=office_allowed(request)
-    return render(request,'access_required.html',dict(title=title,description=description,office_link=founder,founder=founder,eligible=bool(eligible and not request.user.is_verified()),mfa_url=mfa_url,info_url=info_url,workspace_url=workspace_url(request)),status=403)
+    preview_url='/office/workspace-preview/'+('facility' if kind=='facility' else 'doctor-schedule')+'/'
+    return render(request,'access_required.html',dict(preview_url=preview_url,title=title,description=description,office_link=founder,founder=founder,eligible=bool(eligible and not request.user.is_verified()),mfa_url=mfa_url,info_url=info_url,workspace_url=workspace_url(request)),status=403)

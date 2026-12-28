@@ -60,3 +60,24 @@ urlpatterns += [
     path('office/sponsorship/',sponsorship.office,name='health_sponsorship_office'),
     path('office/sponsorship/<uuid:uid>/',sponsorship.review,name='health_sponsorship_review'),
 ]
+
+from .inpatient_urls import urlpatterns as inpatient_patterns
+urlpatterns += inpatient_patterns
+
+from . import finance
+urlpatterns += [
+    path('finance-print.css',finance.print_css,name='medical_finance_print_css'),
+    path('facility/finance/',finance.dashboard,name='medical_finance'),
+    path('facility/finance/create/<str:kind>/<uuid:uid>/',finance.issue,name='medical_invoice_issue'),
+    path('facility/finance/invoice/<uuid:uid>/',finance.detail,name='medical_invoice'),
+    path('facility/finance/invoice/<uuid:uid>/receipt/',finance.receive,name='medical_invoice_receipt'),
+    path('facility/finance/invoice/<uuid:uid>/void/',finance.void,name='medical_invoice_void'),
+    path('patient/billing/consent/<str:kind>/<uuid:uid>/',finance.consent,name='medical_billing_consent'),
+    path('patient/billing/',finance.patient_billing,name='medical_patient_billing'),
+    path('patient/billing/<uuid:uid>/',finance.patient_detail,name='medical_patient_invoice'),
+]
+
+from . import provider_usage
+urlpatterns += [path('office/providers-billing/',provider_usage.index,name='health_provider_usage'),path('office/providers-billing/<int:pk>/',provider_usage.detail,name='health_provider_usage_detail')]
+from .workspace_preview_urls import urlpatterns as workspace_preview_patterns
+urlpatterns += workspace_preview_patterns

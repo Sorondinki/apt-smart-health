@@ -8,6 +8,7 @@
 <a href="/office/provider-invite/"{% if request.path == "/office/provider-invite/" %} aria-current="page"{% endif %}>Invite provider</a>
 </div>
 <div class="md-nav-group"><h3>Healthcare governance</h3>
+<a href="/office/workspace-preview/"{% if request.path|slice:":26" == "/office/workspace-preview/" %} aria-current="page"{% endif %}>Workspace Preview &amp; Support</a>
 <a href="/office/healthcare/"{% if request.path == "/office/healthcare/" %} aria-current="page"{% endif %}>Healthcare controls</a>
 <a href="/office/professional-licences/"{% if request.path == "/office/professional-licences/" %} aria-current="page"{% endif %}>Professional licences</a>
 <a href="/office/#office-video-test"{% if request.path == "/office/consultation/create/" %} aria-current="page"{% endif %}>Private video test</a>
@@ -18,6 +19,7 @@
 <a href="/operations/conferences/"{% if request.path|slice:":24" == "/operations/conferences/" %} aria-current="page"{% endif %}>Executive conferences</a>
 </div>
 <div class="md-nav-group"><h3>Subscription & revenue</h3>
+<a href="/office/providers-billing/"{% if request.path|slice:":26" == "/office/providers-billing/" %} aria-current="page"{% endif %}>Provider billing &amp; usage</a>
 <a href="/office/health-commercial/"{% if request.path == "/office/health-commercial/" or request.path|slice:":21" == "/office/health-plans/" or request.path|slice:":22" == "/office/health-quotes/" %} aria-current="page"{% endif %}>Plans, quotes & payments</a>
 </div>
 <div class="md-nav-group"><h3>Account &amp; security</h3>

@@ -58,3 +58,9 @@ body:has(> .md-office-nav) .page-head h1{font-size:clamp(1.8rem,3.5vw,3rem);over
 .service-steps{display:grid;gap:14px;color:#395c58;padding-left:22px}
 .service-page .card .button{margin:4px 6px 4px 0}
 @media(max-width:500px){.service-page .card .button{display:flex;width:100%;margin:6px 0}.service-link{min-height:44px;overflow-wrap:anywhere}}
+/* Founder support previews and facility accounting retain readable mobile cards. */
+.button[aria-disabled="true"]{opacity:.58;cursor:not-allowed;pointer-events:none}
+.hq-metrics .card,.role-summary>div,.appointment-card{min-width:0;overflow-wrap:anywhere}
+.hq-metrics .card strong,.role-summary strong{max-width:100%;overflow-wrap:anywhere}
+.card meter{display:block;width:100%;max-width:100%;accent-color:var(--teal)}
+@media(max-width:520px){.card .button-row .button{max-width:100%;white-space:normal;overflow-wrap:anywhere}.role-summary strong{font-size:1.13rem}.hq-metrics .card strong{font-size:clamp(1.1rem,5vw,1.65rem)}}

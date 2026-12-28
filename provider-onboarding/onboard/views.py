@@ -22,7 +22,23 @@ class AccessHeaders:
     def __init__(self,get_response): self.get_response=get_response
     def __call__(self,r):
         if r.META.get('REMOTE_ADDR') not in ('127.0.0.1','::1') or (not settings.PUBLIC and any(k in r.META for k in ('HTTP_X_FORWARDED_FOR','HTTP_FORWARDED','HTTP_X_FORWARDED_HOST','HTTP_X_FORWARDED_PROTO','HTTP_X_REAL_IP'))): return HttpResponseForbidden('Local upstream only')
-        response=self.get_response(r); response['Cache-Control']='no-store'; response['Content-Security-Policy']="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"; response['Permissions-Policy']='camera=(self), microphone=(self), geolocation=()' if getattr(r,'consultation_media',False) else 'camera=(), microphone=(), geolocation=()'; return response
+        response=self.get_response(r)
+        # Read-only Founder assistance for known workspace entry points only.
+        # The original permission denial remains intact; no role or tenant is impersonated.
+        preview_entries={
+            '/facility/clinicians/':'facility','/facility/appointments/':'reception',
+            '/facility/ward-management/':'wards','/facility/ward-management/reconciliation/':'wards','/facility/reception/':'reception',
+            '/facility/nurse-station/':'nurse','/doctor/dashboard/':'doctor',
+            '/doctor/credentials/':'doctor','/doctor/affiliations/':'doctor',
+            '/doctor/inpatient/':'admissions','/patient/dashboard/':'patient',
+            '/clinical/history/':'patient','/clinical/service/inbox/':'lab-pharmacy',
+            '/facility/finance/':'finance','/patient/billing/':'finance',
+            '/provider/public-portal/':'provider-settings','/provider/profile/':'provider-settings',
+            '/provider/billing/':'billing','/provider/verification/':'provider-settings','/management/':'management',
+        }
+        if r.method=='GET' and response.status_code==403 and r.path in preview_entries and office_allowed(r):
+            response=render(r,'access_required.html',dict(title='Founder workspace preview',description='Your Super Admin account can inspect the workspace layout and support steps without opening a real patient or provider account.',office_link=True,founder=True,preview_url='/office/workspace-preview/'+preview_entries[r.path]+'/',info_url='/office/workspace-preview/'),status=403)
+        response['Cache-Control']='no-store'; response['Content-Security-Policy']="default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"; response['Permissions-Policy']='camera=(self), microphone=(self), geolocation=()' if getattr(r,'consultation_media',False) else 'camera=(), microphone=(), geolocation=()'; return response
 
 def digest(raw): return hashlib.sha256(raw.encode()).hexdigest()
 def rate(request,action,email='',mail=False):

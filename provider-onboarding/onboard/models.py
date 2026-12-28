@@ -319,3 +319,7 @@ class DoctorAppointmentSlot(models.Model):
         constraints=[models.UniqueConstraint(fields=['doctor','starts'],name='health_unique_doctor_slot')]
         ordering=['starts','pk']
 from .sponsorship_models import SponsoredPlacement
+
+from .inpatient_models import WardStaffAssignment, InpatientPermission, FacilityVisit
+
+from .finance_models import MedicalInvoice, MedicalInvoiceLine, MedicalReceipt, MedicalBillingConsent

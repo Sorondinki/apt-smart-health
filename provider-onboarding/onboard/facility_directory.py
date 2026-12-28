@@ -7,7 +7,7 @@ from django.db.models import Count, Sum
 from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST
-from .models import FacilityBranch, FacilityDepartment, DEPARTMENT_KINDS, OperationsAudit
+from .models import FacilityBranch, FacilityDepartment, DEPARTMENT_KINDS, OperationsAudit, FacilityVisit
 from .operations import member_for, facility_for, ctx
 from .views import rate
 
@@ -113,6 +113,8 @@ def branch_detail(request,pk):
                         values=dict(department_form.cleaned_data);values['name_key']=values['name'].casefold()
                         if edit:
                             dep=get_object_or_404(FacilityDepartment.objects.select_for_update(),branch=locked,pk=edit.pk,active=True)
+                            occupied=FacilityVisit.objects.filter(department=dep,status='admitted')
+                            if occupied.exists() and (values['kind']!='ward' or occupied.filter(bed__gt=values['installed_beds']).exists()):return HttpResponseForbidden('Discharge or reallocate active admissions before reducing installed-bed capacity or changing ward type.')
                             for key,value in values.items():setattr(dep,key,value)
                             dep.save()
                             audit(request,p,'facility_department_updated',dep)
@@ -143,9 +145,11 @@ def state(request,pk):
             if not str(department).isdigit():return HttpResponseForbidden('Invalid department')
             entity=get_object_or_404(FacilityDepartment.objects.select_for_update(),branch=branch,pk=department)
             if not branch.active:return HttpResponseForbidden('Restore the branch before changing department status')
+            if action=='archive' and FacilityVisit.objects.filter(department=entity,status='admitted').exists():return HttpResponseForbidden('Discharge active admissions before archiving this ward.')
             label='facility_department_'
         else:
             entity=branch;label='facility_branch_'
+            if action=='archive' and FacilityVisit.objects.filter(department__branch=branch,status='admitted').exists():return HttpResponseForbidden('Discharge active admissions before archiving this branch.')
             if action=='archive' and branch.departments.filter(active=True).exists():
                 return HttpResponseForbidden('Archive the active departments first. No information was removed.')
         new=action=='restore'
