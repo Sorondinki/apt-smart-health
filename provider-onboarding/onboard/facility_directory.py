@@ -47,7 +47,9 @@ def page(request,p,**kw):
 @require_http_methods(['GET','POST'])
 def directory(request):
     p=access(request)
-    if not p:return HttpResponseForbidden('Verified facility team with Authenticator required')
+    if not p:
+        from .navigation import access_required
+        return access_required(request,'facility')
     form=BranchForm(request.POST or None)
     if request.method=='POST':
         if not access(request,True):return HttpResponseForbidden('Facility administrator required')
@@ -74,7 +76,9 @@ def directory(request):
 @require_http_methods(['GET','POST'])
 def branch_detail(request,pk):
     p=access(request)
-    if not p:return HttpResponseForbidden('Verified facility team with Authenticator required')
+    if not p:
+        from .navigation import access_required
+        return access_required(request,'facility')
     branch=get_object_or_404(FacilityBranch,provider=p,pk=pk)
     branch_form=BranchForm(initial={'name':branch.name,'address':branch.address})
     department_form=DepartmentForm()

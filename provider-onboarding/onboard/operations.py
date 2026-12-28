@@ -154,8 +154,11 @@ def cancel_invite(request,pk):
 @login_required
 @require_http_methods(['GET','POST'])
 def mfa(request):
-    if not allowed_user(request.user) or owner_account(request.user):return HttpResponseForbidden('Active team or verified facility required')
-    if request.user.is_verified():return redirect('operations_workspace')
+    partner=Provider.objects.filter(user=request.user,role='partner',profile_verified=True).first()
+    partner_portal=bool(partner and request.user.is_active and valid(partner))
+    if (not allowed_user(request.user) and not partner_portal) or owner_account(request.user):return HttpResponseForbidden('Active team or verified provider required')
+    destination='provider_public_portal' if partner_portal else 'operations_workspace'
+    if request.user.is_verified():return redirect(destination)
     confirmed=TOTPDevice.objects.filter(user=request.user,confirmed=True).exists()
     pending=TOTPDevice.objects.filter(user=request.user,confirmed=False).first() if not confirmed else None
     if request.method=='POST' and request.POST.get('action')=='enrol':
@@ -174,7 +177,7 @@ def mfa(request):
                 d=TOTPDevice.objects.select_for_update().filter(pk=pending.pk,user=request.user,confirmed=False).first()
                 if d and d.verify_token(form.cleaned_data['otp']):
                     d.confirmed=True;d.save(update_fields=['confirmed']);device=d
-        if device:otp_login(request,device);return redirect('operations_workspace')
+        if device:otp_login(request,device);return redirect(destination)
         form.add_error('otp','Unable to verify code.')
     return render(request,'operations_mfa.html',ctx(request,form=form,confirmed=confirmed,uri=pending.config_url if pending else None))
 @login_required

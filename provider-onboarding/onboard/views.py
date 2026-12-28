@@ -80,13 +80,15 @@ def workspace_url(request):
     return '/workspace/'
 def home(request):
     from .care import provider_intake,patient_intake,clinical_open
-    return render(request,'home.html',dict(public=settings.PUBLIC,signups_open=provider_intake(),patient_intake=patient_intake(),clinical=clinical_open(),office_link=office_allowed(request),workspace_url=workspace_url(request)))
+    from .sponsorship import public_listings
+    return render(request,'home.html',dict(sponsored_listings=public_listings(),public=settings.PUBLIC,signups_open=provider_intake(),patient_intake=patient_intake(),clinical=clinical_open(),office_link=office_allowed(request),workspace_url=workspace_url(request)))
 def privacy(request): return screen(request,'Privacy & patient protection',privacy=True)
 @require_http_methods(['GET','POST'])
 def apply(request):
     from .care import provider_intake
     if not provider_intake(): return screen(request,'Registration is not open yet.',notice='Provider registration is paused. Please check again when APT opens intake.')
-    f=Apply(request.POST or None)
+    role=request.GET.get('role','')
+    f=Apply(request.POST or None,initial={'role':role} if role in dict(ROLES) else None)
     if request.method=='POST' and f.is_valid():
         email=f.cleaned_data['email']
         if rate(request,'apply',email,True) and not User.objects.filter(username=email).exists():

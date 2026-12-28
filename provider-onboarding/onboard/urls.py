@@ -47,3 +47,16 @@ urlpatterns += [path('facility/directory/',directory.directory,name='facility_di
 
 from . import doctor_schedule as appointments
 urlpatterns += [path('doctor/schedule/',appointments.schedule,name='doctor_schedule'),path('doctor/schedule/<int:pk>/close/',appointments.close,name='doctor_slot_close')]
+
+from . import provider_directory as public_directory
+urlpatterns += [path('providers/',public_directory.directory,name='public_provider_directory'),path('providers/id/<int:provider_id>/',public_directory.by_id,name='public_provider'),path('providers/<slug:slug>/',public_directory.profile,name='provider_portal'),path('provider/public-portal/',public_directory.manage,name='provider_public_portal'),path('patient/preferred-provider/',public_directory.preference,name='patient_preferred_provider')]
+from . import navigation as nav
+urlpatterns += [path('services/<slug:slug>/',nav.service,name='service_detail'),path('pathways/<slug:slug>/',nav.pathway,name='provider_pathway')]
+from . import sponsorship as sponsorship
+urlpatterns += [
+    path('sponsored/',sponsorship.public_directory,name='health_public_sponsorships'),
+    path('provider/sponsorship/',sponsorship.sponsor,name='health_sponsorship'),
+    path('provider/sponsorship/<uuid:uid>/action/',sponsorship.provider_action,name='health_sponsorship_action'),
+    path('office/sponsorship/',sponsorship.office,name='health_sponsorship_office'),
+    path('office/sponsorship/<uuid:uid>/',sponsorship.review,name='health_sponsorship_review'),
+]

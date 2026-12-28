@@ -46,3 +46,15 @@ body:has(> .md-office-nav) .page-head h1{font-size:clamp(1.8rem,3.5vw,3rem);over
 .md-menu-toggle:not(:checked)~nav{display:none}
 .md-menu-toggle:checked~nav{padding-top:10px}
 }
+
+/* Dedicated service and provider pathway navigation. */
+.service-link{color:inherit;text-decoration:none;cursor:pointer;gap:2px}
+.service-link:hover .service-cta,.service-link:focus-visible .service-cta{color:#0b3435;text-decoration:underline}
+.service-link .service-cta{font-size:.9rem;color:#126b67;font-weight:750;display:block;margin-top:auto;padding-top:6px}
+.service-page .page-head .service-icon{margin-bottom:12px}
+.service-back{color:#126b67;font-weight:700}
+.service-page .service-grid{margin:24px 0}
+.service-page .service-grid .service-link{min-height:170px}
+.service-steps{display:grid;gap:14px;color:#395c58;padding-left:22px}
+.service-page .card .button{margin:4px 6px 4px 0}
+@media(max-width:500px){.service-page .card .button{display:flex;width:100%;margin:6px 0}.service-link{min-height:44px;overflow-wrap:anywhere}}

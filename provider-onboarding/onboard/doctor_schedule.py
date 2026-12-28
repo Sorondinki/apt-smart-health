@@ -36,7 +36,9 @@ class Publish(forms.Form):
 @require_http_methods(['GET','POST'])
 def schedule(request):
     d=scope(request)
-    if not d:return HttpResponseForbidden('Verified clinician with Authenticator required')
+    if not d:
+        from .navigation import access_required
+        return access_required(request,'doctor')
     form=Publish(request.POST or None);notice=None
     if request.method=='POST':
         if not rate(request,'doctor-slot-publish',request.user.email):return HttpResponseForbidden('Try later')
@@ -59,7 +61,9 @@ def schedule(request):
 @require_POST
 def close(request,pk):
     d=scope(request)
-    if not d:return HttpResponseForbidden('Verified clinician with Authenticator required')
+    if not d:
+        from .navigation import access_required
+        return access_required(request,'doctor')
     if not rate(request,'doctor-slot-close',request.user.email):return HttpResponseForbidden('Try later')
     with transaction.atomic():
         if not scope(request):return HttpResponseForbidden('Verified clinician required')

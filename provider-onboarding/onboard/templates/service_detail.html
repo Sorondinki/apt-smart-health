@@ -1,0 +1,15 @@
+{% extends 'consultation_base.html' %}
+{% block title %}{{title}} | APT Smart Health{% endblock %}
+{% block content %}
+<main class="page service-page">
+<p><a class="service-back" href="/#{% if is_pathway %}providers{% else %}services{% endif %}">← Back to {% if is_pathway %}provider pathways{% else %}service directory{% endif %}</a></p>
+<div class="page-head"><span class="icon service-icon" aria-hidden="true">{{icon}}</span><span class="eyebrow">{% if is_pathway %}PROVIDER PATHWAY{% else %}HEALTHCARE SERVICES{% endif %}</span><h1>{{title}}</h1><p class="lead">{{intro}}</p></div>
+{% if is_pathway %}
+<section class="card"><h2>What your account supports</h2><ol class="service-steps">{% for step in steps %}<li>{{step}}</li>{% endfor %}</ol><p>Registration does not grant a clinical licence. Required professional verification and role permissions apply.</p><div class="actions">{% if signups_open %}<a class="button primary" href="/register/?role={{role}}">Register as {{title}} →</a>{% else %}<a class="button secondary" href="/register/?role={{role}}">Check registration status →</a>{% endif %}{% if office_link %}<a class="button secondary" href="/office/">Super Admin Office</a>{% elif user.is_authenticated %}<a class="button secondary" href="{{workspace_url}}">Your workspace</a>{% else %}<a class="button secondary" href="/login/">Provider sign in</a>{% endif %}<a class="button secondary" href="/plans/">Subscription plans</a></div>{% if not signups_open %}<p class="notice">Provider intake is currently paused.</p>{% endif %}</section>
+{% else %}
+<div class="service-grid capabilities">{% for name,summary,href in links %}<a class="feature service-link" href="{{href}}"><span class="eyebrow">OPEN SERVICE</span><h3>{{name}}</h3><p>{{summary}}</p><span class="service-cta">Continue →</span></a>{% endfor %}</div>
+{% if service_slug == 'telemedicine' and not clinical %}<p class="notice">Clinical video access is currently not enabled. In-person booking depends on verified facilities and clinician availability.</p>{% endif %}
+<p class="notice">{{note}}</p><p>Private workspaces require the appropriate account, role and Authenticator. {% if not user.is_authenticated %}<a class="service-back" href="/login/">Sign in with your account.</a>{% endif %}</p>
+{% endif %}
+</main>
+{% endblock %}

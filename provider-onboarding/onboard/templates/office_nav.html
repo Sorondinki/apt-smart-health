@@ -4,6 +4,7 @@
 </div>
 <div class="md-nav-group"><h3>Provider administration</h3>
 <a href="/office/?section=providers#providers-register"{% if request.path == "/office/" and request.GET.section == "providers" %} aria-current="page"{% endif %}>Provider register</a>
+<a href="/office/sponsorship/"{% if request.path|slice:":20" == "/office/sponsorship/" %} aria-current="page"{% endif %}>Sponsored placements</a>
 <a href="/office/provider-invite/"{% if request.path == "/office/provider-invite/" %} aria-current="page"{% endif %}>Invite provider</a>
 </div>
 <div class="md-nav-group"><h3>Healthcare governance</h3>

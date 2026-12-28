@@ -1,0 +1,7 @@
+{% extends 'consultation_base.html' %}{% block title %}{{title}} | APT Smart Health{% endblock %}
+{% block content %}<main class="page service-page"><div class="page-head"><span class="eyebrow">PRIVATE WORKSPACE · ACCESS PROTECTED</span><h1>{{title}}</h1><p class="lead">{{description}}</p></div><section class="card"><h2>Your current account does not have this access</h2>
+{% if founder %}<p>As Founder/Super Admin, your office manages platform oversight and verification. Private facility or clinician workspaces remain separate, including patient information.</p><a class="button primary" href="/super-admin/">Return to Super Admin Office →</a>
+{% elif eligible %}<p>Complete Authenticator verification to continue from your workspace.</p><a class="button primary" href="{{mfa_url}}">Verify Authenticator →</a>
+{% elif user.is_authenticated %}<p>Return to your own workspace. If you need a different role, sign in to the corresponding verified account.</p><a class="button primary" href="{{workspace_url}}">Return to your workspace →</a>
+{% else %}<a class="button primary" href="/login/">Sign in →</a>{% endif %}
+<a class="button secondary" href="{{info_url}}">Explore the service</a><a class="button secondary" href="/">Platform home</a></section></main>{% endblock %}

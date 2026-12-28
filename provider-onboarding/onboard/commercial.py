@@ -10,7 +10,7 @@ from django.shortcuts import render,redirect,get_object_or_404
 from django.http import HttpResponseForbidden
 from django.utils import timezone
 from django.views.decorators.http import require_GET,require_POST,require_http_methods
-from .models import Provider,HealthPlan,HealthQuote,HealthSubscription,OperationsAudit,TeamMember,TeamInvitation,FacilityClinicianLink,Appointment,ClinicalOrder,ROLES,PLAN_SEGMENTS
+from .models import SponsoredPlacement,Provider,HealthPlan,HealthQuote,HealthSubscription,OperationsAudit,TeamMember,TeamInvitation,FacilityClinicianLink,Appointment,ClinicalOrder,ROLES,PLAN_SEGMENTS
 from .views import office_allowed,rate
 from .verification import valid
 from .identity import ProfileForm,identity_kwargs,profile_complete,title,kind,plan_segment
@@ -190,7 +190,7 @@ def review_quote(request,uid):
                     amount=int(form.cleaned_data['amount']*CENT);reference=form.cleaned_data['reference']
                     if not valid(q.provider) or not profile_complete(q.provider) or not q.provider.profile_verified:form.add_error(None,'Current provider verification required.')
                     elif amount!=q.amount_kobo:form.add_error('amount','Amount must match the accepted quotation exactly.')
-                    elif HealthQuote.objects.filter(payment_reference=reference).exists():form.add_error('reference','This payment reference is already recorded.')
+                    elif HealthQuote.objects.filter(payment_reference__iexact=reference).exists() or SponsoredPlacement.objects.filter(payment_reference__iexact=reference).exists():form.add_error('reference','This payment reference is already recorded.')
                     else:
                         now=timezone.now()
                         latest=HealthSubscription.objects.filter(provider=q.provider,ends__gt=now).order_by('-ends').first()

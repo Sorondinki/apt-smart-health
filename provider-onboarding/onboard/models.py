@@ -22,6 +22,7 @@ class Provider(models.Model):
     institution_kind=models.CharField(max_length=32,blank=True,default='')
     location=models.CharField(max_length=120,blank=True,default='')
     profile_verified=models.BooleanField(default=False)
+    public_listing=models.BooleanField(default=False,db_default=False)
     status=models.CharField(max_length=16,choices=[('pending','Pending office review'),('approved','Onboarding accepted'),('revoked','Revoked')],default='pending')
     created=models.DateTimeField(auto_now_add=True)
 class ReviewEvent(models.Model):
@@ -65,12 +66,14 @@ class CareControl(models.Model):
     changed=models.DateTimeField(auto_now=True)
 
 class PatientEnrollment(models.Model):
+    preferred_provider=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.SET_NULL,related_name='+')
     email=models.EmailField(unique=True,max_length=150)
     name=models.CharField(max_length=80)
     digest=models.CharField(max_length=64,unique=True)
     expires=models.DateTimeField(db_index=True)
 
 class PatientProfile(models.Model):
+    preferred_provider=models.ForeignKey(Provider,null=True,blank=True,on_delete=models.SET_NULL,related_name='+')
     user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     name=models.CharField(max_length=80)
     created=models.DateTimeField(auto_now_add=True)
@@ -315,3 +318,4 @@ class DoctorAppointmentSlot(models.Model):
     class Meta:
         constraints=[models.UniqueConstraint(fields=['doctor','starts'],name='health_unique_doctor_slot')]
         ordering=['starts','pk']
+from .sponsorship_models import SponsoredPlacement

@@ -42,6 +42,14 @@ def patient(request):
 class SignUp(forms.Form):
     email=forms.EmailField(max_length=150)
     name=forms.CharField(max_length=80,label='Your name')
+    preferred_provider=forms.ChoiceField(required=False,label='Preferred registered healthcare provider (optional)',help_text='This choice is a private preference, not consent to share medical records. You can register without selecting a provider.')
+    def __init__(self,*args,**kwargs):
+        from .provider_directory import selectable
+        super().__init__(*args,**kwargs)
+        self.providers={str(p.pk):p for p in selectable()}
+        self.fields['preferred_provider'].choices=[('', 'No provider selected')]+[(str(p.pk),f'{p.label} · {p.location}') for p in self.providers.values()]
+    def clean_preferred_provider(self):
+        return self.providers.get(self.cleaned_data['preferred_provider'])
     adult=forms.BooleanField(label='I am 18 years or older.')
     consent=forms.BooleanField(label='I have read the privacy notice and agree to use my name and email for account, appointment and consultation services.')
     def clean_email(self):
@@ -51,14 +59,14 @@ class SignUp(forms.Form):
 @require_http_methods(['GET','POST'])
 def register(request):
     if not patient_intake():return template(request,'care_form.html',title='Create a patient account',notice='New patient account registration is currently paused. Please check again when the APT office opens intake.')
-    f=SignUp(request.POST or None)
+    f=SignUp(request.POST or None,initial={'preferred_provider':request.GET.get('provider','')})
     if request.method=='POST' and f.is_valid():
         email=f.cleaned_data['email']
         if rate(request,'patient-apply',email,True) and not U.objects.filter(username=email).exists():
             token=secrets.token_urlsafe(32)
             try:
                 PatientEnrollment.objects.filter(expires__lte=timezone.now()).delete()
-                PatientEnrollment.objects.update_or_create(email=email,defaults={'name':f.cleaned_data['name'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30)})
+                PatientEnrollment.objects.update_or_create(email=email,defaults={'name':f.cleaned_data['name'],'preferred_provider':f.cleaned_data['preferred_provider'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30)})
                 send_secure_link(email,'patient_verify',settings.ORIGIN+'/patient/verify/?'+urlencode({'token':token}))
             except (DatabaseError,OSError,ValueError,RuntimeError):pass
         return template(request,'care_form.html',title='Check your email',notice='If your request can be processed, you will receive a private verification link. Check Spam as well. The link expires in 30 minutes.')
@@ -75,7 +83,9 @@ def verify(request):
             with transaction.atomic():
                 count,_=PatientEnrollment.objects.filter(pk=a.pk,digest=digest(raw),expires__gt=timezone.now()).delete()
                 if count!=1 or U.objects.filter(username=a.email).exists():raise ValueError()
-                user=f.save();PatientProfile.objects.create(user=user,name=a.name,consent_version=NOTICE)
+                from .provider_directory import eligible
+                preferred=a.preferred_provider if eligible(a.preferred_provider) else None
+                user=f.save();PatientProfile.objects.create(user=user,name=a.name,consent_version=NOTICE,preferred_provider=preferred)
             login(request,user,backend='django.contrib.auth.backends.ModelBackend')
             return redirect('patient_dashboard')
         except (DatabaseError,ValueError):f.add_error(None,'Link unavailable. Request a new one.')
@@ -90,7 +100,9 @@ def dashboard(request):
     p=patient_for(request)
     if not p:return HttpResponseForbidden('Patient access required')
     appointments=Appointment.objects.filter(patient=p).select_related('doctor').order_by('-starts')[:50]
-    return template(request,'care_dashboard.html',patient=p,appointments=appointments,clinical=clinical_open())
+    from .provider_directory import eligible,portal_path
+    preferred=p.preferred_provider if eligible(p.preferred_provider) else None
+    return template(request,'care_dashboard.html',patient=p,appointments=appointments,clinical=clinical_open(),preferred=preferred,preferred_path=portal_path(preferred) if preferred else None)
 class CredentialForm(forms.ModelForm):
     license_expires=forms.DateField(label='Practising licence expiry date',widget=forms.DateInput(attrs={'type':'date'}))
     class Meta:
@@ -159,7 +171,8 @@ def booking(request,pk):
     p=patient_for(request);c=get_object_or_404(ClinicalCredential.objects.select_related('provider__user'),pk=pk)
     from .facility import active_links,active_link
     if not p or not doctor_ready(c) or (not clinical_open() and not active_links(c)):return HttpResponseForbidden('A verified clinician and available consultation service are required.')
-    f=Book(c,request.POST or None)
+    suggested=request.GET.get('facility','')
+    f=Book(c,request.POST or None,initial={'facility':suggested,'mode':'in_person'} if any(str(l.pk)==suggested for l in active_links(c)) else None)
     if request.method=='POST' and f.is_valid():
         if not rate(request,'appointment',request.user.email):return HttpResponseForbidden('Try later')
         with transaction.atomic():
