@@ -116,7 +116,7 @@ def apply(request):
                 send_secure_link(email,'verify',settings.ORIGIN+'/verify/?'+urlencode({'token':token}))
             except (DatabaseError,RuntimeError,OSError,ValueError): logging.getLogger(__name__).warning('Provider verification delivery unavailable')
         return screen(request,'Check your email',notice='If your application can be processed, a verification link will arrive. Check spam; links expire in 30 minutes.')
-    return screen(request,'Register your provider practice',form=f,action='Send verification link')
+    return screen(request,'Register your provider practice',form=f,action='Send verification link',notice='Registration is free. New verified providers receive a 14-day software trial after Office approval. No plan selection or payment is required now. Clinical credentials and patient consent remain mandatory; patient services and sponsored listings are separate.')
 @require_http_methods(['GET','POST'])
 def verify(request):
     raw=request.POST.get('token','') if request.method=='POST' else request.GET.get('token','')
@@ -191,7 +191,8 @@ def workspace(request):
     if not p: return HttpResponseForbidden('Access denied')
     from .operations import facility_for
     from .identity import title,kind,profile_complete
-    return screen(request,'Your provider workspace',provider=p,facility_access=bool(facility_for(request.user)),provider_title=title(p),provider_kind=kind(p),profile_complete=profile_complete(p))
+    from .commercial import trial_end,trial_active
+    return screen(request,'Your provider workspace',trial_end=trial_end(p),trial_active=trial_active(p),provider=p,facility_access=bool(facility_for(request.user)),provider_title=title(p),provider_kind=kind(p),profile_complete=profile_complete(p))
 def office_allowed(request): return owner_account(request.user) and request.user.is_verified()
 @require_http_methods(['GET'])
 def office(request):
@@ -232,7 +233,12 @@ def review(request,pk):
             from .identity import profile_complete
             if not ready(p) or not profile_complete(p) or request.POST.get('confirmed')!='yes':
                 return screen(request,'Verification incomplete',notice='Review the representative role, institution profile, required evidence and independent checks before approval.')
-        if Provider.objects.filter(pk=pk,status=p.status).update(status=decision,profile_verified=(decision=='approved'))==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
+        updates=dict(status=decision,profile_verified=(decision=='approved'))
+        # First approval only. Never reset a trial on revocation/reapproval or alter legacy subscriptions.
+        if decision=='approved' and p.status=='pending' and p.trial_started is None and not ReviewEvent.objects.filter(provider=p,action='approved').exists():
+            from .models import HealthSubscription
+            if not HealthSubscription.objects.filter(provider=p).exists():updates['trial_started']=timezone.now()
+        if Provider.objects.filter(pk=pk,status=p.status).update(**updates)==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
     return redirect('office')
 @require_POST
 def signout(request): logout(request); return redirect('home')

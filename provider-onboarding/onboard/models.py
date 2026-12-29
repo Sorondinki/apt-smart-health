@@ -23,6 +23,7 @@ class Provider(models.Model):
     location=models.CharField(max_length=120,blank=True,default='')
     profile_verified=models.BooleanField(default=False)
     public_listing=models.BooleanField(default=False,db_default=False)
+    trial_started=models.DateTimeField(null=True,blank=True,editable=False)
     status=models.CharField(max_length=16,choices=[('pending','Pending office review'),('approved','Onboarding accepted'),('revoked','Revoked')],default='pending')
     created=models.DateTimeField(auto_now_add=True)
 class ReviewEvent(models.Model):

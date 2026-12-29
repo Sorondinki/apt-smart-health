@@ -99,3 +99,37 @@ class CommercialTests(TestCase):
         self.assertNotContains(Client().get('/'),'class="md-office-nav"')
         for url in ['/office/health-commercial/','/office/professional-licences/']:
             self.assertEqual(self.client.get(url).status_code,403)
+
+    def test_trial_starts_only_on_first_verified_approval(self):
+        from .commercial import trial_active,trial_end,commercial_limits
+        from .models import ReviewEvent
+        from .provider_usage import snapshot
+        u=U.objects.create_user('new-trial@example.invalid',email='new-trial@example.invalid',password=PW)
+        p=Provider.objects.create(user=u,role='hospital',label='New trial hospital')
+        client=Client();client.force_login(u)
+        self.assertContains(Client().get('/register/'),'14-day software trial')
+        self.assertNotContains(Client().get('/register/'),'name="plan"')
+        self.assertIsNone(p.trial_started)
+        url=f'/office/review/{p.pk}/'
+        self.assertContains(self.office.post(url,{'decision':'approved','confirmed':'yes'}),'Verification incomplete')
+        fixture_evidence(p)
+        self.assertEqual(client.post(url,{'decision':'approved','confirmed':'yes'}).status_code,403)
+        self.assertEqual(self.office.post(url,{'decision':'approved','confirmed':'yes'}).status_code,302)
+        p.refresh_from_db();start=p.trial_started
+        self.assertIsNotNone(start)
+        self.assertEqual((trial_end(p)-start).days,14)
+        self.assertTrue(trial_active(p))
+        self.assertEqual(commercial_limits(p,'staff'),HealthPlan.objects.get(segment='hospital',level='starter').staff_limit)
+        self.assertFalse(HealthQuote.objects.filter(provider=p).exists())
+        self.assertFalse(HealthSubscription.objects.filter(provider=p).exists())
+        self.assertContains(client.get('/provider/billing/'),'Active 14-day free software trial')
+        self.assertContains(client.get('/workspace/'),'14-day software trial active')
+        self.assertEqual(snapshot(p,timezone.now())['state'],'Active 14-day free software trial')
+        self.assertEqual(self.office.post(url,{'decision':'approved','confirmed':'yes'}).status_code,302)
+        p.refresh_from_db();self.assertEqual(p.trial_started,start)
+        Provider.objects.filter(pk=p.pk).update(trial_started=timezone.now()-timedelta(days=15))
+        p.refresh_from_db();self.assertFalse(trial_active(p))
+        self.assertEqual(commercial_limits(p,'staff'),0)
+        self.assertContains(client.get('/workspace/'),'Existing care access remains protected.')
+        self.assertEqual(snapshot(p,timezone.now())['state'],'Trial ended / no current paid subscription')
+        self.assertIsNone(self.p.trial_started)

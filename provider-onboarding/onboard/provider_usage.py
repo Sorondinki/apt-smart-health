@@ -10,7 +10,7 @@ from .models import (Provider, HealthQuote, HealthSubscription, HealthPlan, Team
                      TeamInvitation, FacilityClinicianLink, Appointment, ClinicalOrder,
                      FacilityBranch, FacilityDepartment, SponsoredPlacement, ROLES)
 from .views import office_allowed
-from .commercial import active_subscription, ctx, money
+from .commercial import active_subscription, ctx, money, trial_active, trial_end
 from .identity import kind, title, plan_segment, profile_complete
 from .verification import valid
 
@@ -43,12 +43,14 @@ def snapshot(p,now):
     segment=plan_segment(p)
     price_published=HealthPlan.objects.filter(segment=segment,published=True).exists()
     if sub: state='Active paid subscription'
+    elif trial_active(p,now):state='Active 14-day free software trial'
     elif latest and latest.ends<=now:state='Expired subscription'
     elif latest and latest.begins>now:state='Scheduled paid subscription'
     elif accepted.exists():state='Awaiting verified payment'
+    elif p.trial_started:state='Trial ended / no current paid subscription'
     elif price_published:state='No paid subscription'
     else:state='Rates not published / quotation only'
-    return dict(provider=p,category=kind(p),designation=title(p),state=state,sub=sub,latest=latest,
+    return dict(provider=p,category=kind(p),designation=title(p),state=state,sub=sub,latest=latest,trial_end=trial_end(p),
                 verified=bool(p.profile_verified and profile_complete(p) and valid(p) and p.user.is_active),
                 staff=staff,invited=invited,affiliations=affiliations,pending_affiliations=pending_affiliations,
                 branch_count=FacilityBranch.objects.filter(provider=p,active=True).count() if p.role in ('hospital','clinic') else 0,

@@ -26,8 +26,17 @@ def provider_for(request):
     return Provider.objects.filter(user=request.user).exclude(status='revoked').first()
 def active_subscription(p):
     return HealthSubscription.objects.filter(provider=p,begins__lte=timezone.now(),ends__gt=timezone.now()).select_related('quote','plan').order_by('-begins').first()
+def trial_end(p):
+    return p.trial_started+timedelta(days=14) if p.trial_started else None
+def trial_active(p,now=None):
+    now=now or timezone.now()
+    return bool(p.trial_started and p.trial_started<=now<trial_end(p) and valid(p) and p.profile_verified and profile_complete(p) and p.user.is_active)
 def commercial_limits(p,dimension):
     """No limits before commercial activation; never restrict existing care."""
+    if trial_active(p) and not active_subscription(p):
+        plan=HealthPlan.objects.filter(segment=plan_segment(p),level='starter').first()
+        return (plan.staff_limit if dimension=='staff' else plan.clinician_limit) if plan else 0
+    if p.trial_started and not active_subscription(p):return 0
     if not HealthSubscription.objects.filter(provider=p).exists():
         return 0 if HealthPlan.objects.filter(segment=plan_segment(p),published=True).exists() else None
     sub=active_subscription(p)
@@ -111,7 +120,7 @@ def billing(request):
     elif p.role in ('hospital','clinic'):recent=Appointment.objects.filter(facility=p,created__gte=since).count()
     elif p.role in ('lab','pharmacy'):recent=ClinicalOrder.objects.filter(specialist__provider=p,consent_at__isnull=False,created__gte=since).count()
     usage={'staff':TeamMember.objects.filter(provider=p,status='active').count(),'clinicians':FacilityClinicianLink.objects.filter(provider=p,status='active').count(),'activity':recent}
-    return render(request,'health_billing.html',ctx(request,provider=p,plans=cards(plan_segment(p)),form=form,quotes=qs,subscription=sub,usage=usage,verified=valid(p) and profile_complete(p) and p.profile_verified,notice=notice))
+    return render(request,'health_billing.html',ctx(request,provider=p,plans=cards(plan_segment(p)),form=form,quotes=qs,subscription=sub,trial_end=trial_end(p),trial_active=trial_active(p),usage=usage,verified=valid(p) and profile_complete(p) and p.profile_verified,notice=notice))
 @require_POST
 @login_required
 def quote_action(request,uid):
@@ -132,7 +141,7 @@ class PriceForm(forms.Form):
     staff_limit=forms.IntegerField(min_value=0,max_value=10000,label='Additional staff account limit')
     clinician_limit=forms.IntegerField(min_value=0,max_value=10000,label='Facility clinician affiliation limit')
     workload_guideline=forms.IntegerField(min_value=0,max_value=1000000,label='Monthly planning workload (not clinical access limit)')
-    published=forms.BooleanField(label='Publish rate and require a paid subscription for new administrative team and clinician-affiliation capacity in this category',required=False)
+    published=forms.BooleanField(label='Publish rate and require a paid subscription after any free trial for new administrative team and clinician-affiliation capacity in this category',required=False)
     def clean(self):
         data=super().clean()
         if data.get('published') and not data.get('price'):self.add_error('price','Enter an approved price before publishing.')
