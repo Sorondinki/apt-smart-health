@@ -1,0 +1,9 @@
+[Unit]
+Description=Retry Smart Health provider referral outbox every five minutes
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=health-referral-worker.service
+[Install]
+WantedBy=timers.target

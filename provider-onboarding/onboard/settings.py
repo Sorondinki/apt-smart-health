@@ -34,3 +34,10 @@ HEALTH_TURN_HOST='64.227.14.127'
 # Nginx permits 600 KiB only for the authenticated evidence endpoint.
 FILE_UPLOAD_MAX_MEMORY_SIZE=600*1024
 DATA_UPLOAD_MAX_NUMBER_FILES=1
+
+# Off by default. Enable only after Global has independently verified this
+# product's relay and activated its own consent/attribution policy.
+HEALTH_REFERRAL_ENABLED=os.environ.get('HEALTH_REFERRAL_ENABLED')=='1'
+HEALTH_REFERRAL_SECRET=os.environ.get('APT_GLOBAL_HEALTH_REFERRAL_SECRET','')
+if HEALTH_REFERRAL_ENABLED and (len(HEALTH_REFERRAL_SECRET.encode())<32 or HEALTH_REFERRAL_SECRET==SECRET_KEY):
+    raise RuntimeError('Distinct Health referral signing secret required')

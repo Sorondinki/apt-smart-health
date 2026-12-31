@@ -1,0 +1,26 @@
+[Unit]
+Description=Deliver Smart Health provider-only referral outbox
+After=apt-smart-health-onboarding.service network-online.target
+Requisite=apt-smart-health-onboarding.service
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=apt-smart-health-onboarding
+StateDirectory=apt-smart-health-onboarding
+StateDirectoryMode=0700
+WorkingDirectory=/opt/apt-smart-health-onboarding
+EnvironmentFile=/opt/apt-smart-health-onboarding/service.env
+EnvironmentFile=/opt/apt-smart-health-onboarding/referral.env
+Environment=HEALTH_ONBOARD_DB=/var/lib/apt-smart-health-onboarding/onboard.sqlite3
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/apt-smart-health-onboarding/venv/bin/python manage.py deliver_provider_referrals
+TimeoutStartSec=120
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

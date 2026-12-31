@@ -63,9 +63,24 @@ def rate(request,action,email='',mail=False):
         return True
     except DatabaseError: return False
 from .identity import IdentityFields, identity_kwargs
+from . import referral
 class Apply(IdentityFields):
     email=forms.EmailField(max_length=150)
     consent=forms.BooleanField(label='I understand this is provider onboarding only, not a clinical account; APT may contact me about my application.')
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if settings.HEALTH_REFERRAL_ENABLED:
+            self.fields['referral_source']=forms.ChoiceField(choices=referral.SOURCES,initial='direct',label='How did you hear about Smart Health?')
+            self.fields['referral_proof']=forms.CharField(required=False,max_length=4096,widget=forms.HiddenInput)
+    def clean(self):
+        data=super().clean()
+        if settings.HEALTH_REFERRAL_ENABLED:
+            source=data.get('referral_source');proof=data.get('referral_proof','')
+            if source=='partner':
+                try:referral.open_proof(proof)
+                except ValueError as exc:self.add_error('referral_source',str(exc))
+            elif proof:self.add_error('referral_source','Clear your selected partner before choosing another source.')
+        return data
     def clean_email(self):
         email=self.cleaned_data['email'].strip().lower()
         if not settings.PUBLIC and not email.endswith('@example.invalid'): raise forms.ValidationError('Local testing uses @example.invalid only.')
@@ -112,11 +127,12 @@ def apply(request):
             try:
                 with transaction.atomic():
                     if not Application.objects.filter(email=email,claimed=True).exists():
-                        Application.objects.update_or_create(email=email,defaults={'role':f.cleaned_data['role'],'label':f.cleaned_data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False,**identity_kwargs(f.cleaned_data)})
+                        app,_=Application.objects.update_or_create(email=email,defaults={'role':f.cleaned_data['role'],'label':f.cleaned_data['label'],'digest':digest(token),'expires':timezone.now()+timedelta(minutes=30),'claimed':False,**identity_kwargs(f.cleaned_data)})
+                        referral.save_draft(app,f.cleaned_data)
                 send_secure_link(email,'verify',settings.ORIGIN+'/verify/?'+urlencode({'token':token}))
             except (DatabaseError,RuntimeError,OSError,ValueError): logging.getLogger(__name__).warning('Provider verification delivery unavailable')
         return screen(request,'Check your email',notice='If your application can be processed, a verification link will arrive. Check spam; links expire in 30 minutes.')
-    return screen(request,'Register your provider practice',form=f,action='Send verification link',notice='Registration is free. New verified providers receive a 14-day software trial after Office approval. No plan selection or payment is required now. Clinical credentials and patient consent remain mandatory; patient services and sponsored listings are separate.')
+    return screen(request,'Register your provider practice',form=f,action='Send verification link',provider_referral=settings.HEALTH_REFERRAL_ENABLED,referral_prefill=request.GET.get('ref','').strip() if request.method=='GET' and referral.query_valid(request.GET.get('ref','')) else '',notice='Registration is free. New verified providers receive a 14-day software trial after Office approval. No plan selection or payment is required now. Clinical credentials and patient consent remain mandatory; patient services and sponsored listings are separate.')
 @require_http_methods(['GET','POST'])
 def verify(request):
     raw=request.POST.get('token','') if request.method=='POST' else request.GET.get('token','')
@@ -131,7 +147,7 @@ def verify(request):
             with transaction.atomic():
                 if Application.objects.filter(pk=app.pk,digest=digest(raw),claimed=False,expires__gt=timezone.now()).update(claimed=True)!=1: raise ValueError('Expired')
                 if User.objects.filter(username=app.email).exists(): raise ValueError('Existing')
-                user=form.save(); p=Provider.objects.create(user=user,role=app.role,label=app.label,representative_name=app.representative_name,designation=app.designation,institution_kind=app.institution_kind,location=app.location); ReviewEvent.objects.create(provider=p,action='verified_email')
+                user=form.save(); p=Provider.objects.create(user=user,role=app.role,label=app.label,representative_name=app.representative_name,designation=app.designation,institution_kind=app.institution_kind,location=app.location); ReviewEvent.objects.create(provider=p,action='verified_email'); referral.attach_provider(app,p)
             login(request,user,backend='django.contrib.auth.backends.ModelBackend'); return redirect('workspace')
         except (ValueError,DatabaseError): form.add_error(None,'This link can no longer be used.')
     return screen(request,'Verify email and choose password',form=form,action='Activate account',token=raw,notice=f'{app.get_role_display()} · {app.label}')
@@ -238,7 +254,9 @@ def review(request,pk):
         if decision=='approved' and p.status=='pending' and p.trial_started is None and not ReviewEvent.objects.filter(provider=p,action='approved').exists():
             from .models import HealthSubscription
             if not HealthSubscription.objects.filter(provider=p).exists():updates['trial_started']=timezone.now()
-        if Provider.objects.filter(pk=pk,status=p.status).update(**updates)==1: ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
+        if Provider.objects.filter(pk=pk,status=p.status).update(**updates)==1:
+            ReviewEvent.objects.create(provider=p,reviewer=request.user,action=decision)
+            if decision=='approved':referral.queue_approval(p)
     return redirect('office')
 @require_POST
 def signout(request): logout(request); return redirect('home')

@@ -324,3 +324,35 @@ from .sponsorship_models import SponsoredPlacement
 from .inpatient_models import WardStaffAssignment, InpatientPermission, FacilityVisit
 
 from .finance_models import MedicalInvoice, MedicalInvoiceLine, MedicalReceipt, MedicalBillingConsent
+
+# Referral metadata is exclusively for provider software customers. Never attach
+# these records to PatientProfile, appointments, care, or clinical payments.
+import uuid
+from django.utils import timezone
+class ProviderReferral(models.Model):
+    application=models.OneToOneField(Application,on_delete=models.PROTECT)
+    provider=models.OneToOneField(Provider,null=True,blank=True,on_delete=models.PROTECT)
+    registration_id=models.UUIDField(default=uuid.uuid4,unique=True,editable=False)
+    source=models.CharField(max_length=16,choices=[('partner','Referral partner'),('social_media','Social media'),('direct','Direct'),('other','Other')])
+    selection_proof=models.CharField(max_length=4096,blank=True,default='')
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=models.Q(source__in=['partner','social_media','direct','other']),name='health_referral_source_valid')]
+
+class ProviderReferralEvent(models.Model):
+    referral=models.ForeignKey(ProviderReferral,on_delete=models.PROTECT)
+    sequence=models.PositiveSmallIntegerField()
+    action=models.CharField(max_length=16,choices=[('register','Register'),('approved','Approved'),('active','Active')])
+    event_id=models.UUIDField(default=uuid.uuid4,unique=True,editable=False)
+    state=models.CharField(max_length=12,choices=[('pending','Pending'),('sent','Sent'),('review','Review required')],default='pending')
+    attempts=models.PositiveIntegerField(default=0)
+    available_at=models.DateTimeField(default=timezone.now,db_index=True)
+    lease=models.UUIDField(null=True,blank=True)
+    lease_until=models.DateTimeField(null=True,blank=True)
+    created=models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[
+            models.UniqueConstraint(fields=['referral','sequence'],name='health_referral_event_once'),
+            models.CheckConstraint(condition=models.Q(sequence=0,action='register')|models.Q(sequence=1,action='approved')|models.Q(sequence=2,action='active'),name='health_referral_event_order'),
+            models.CheckConstraint(condition=models.Q(state__in=['pending','sent','review']),name='health_referral_event_state'),
+        ]

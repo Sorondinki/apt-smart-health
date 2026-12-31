@@ -81,3 +81,6 @@ from . import provider_usage
 urlpatterns += [path('office/providers-billing/',provider_usage.index,name='health_provider_usage'),path('office/providers-billing/<int:pk>/',provider_usage.detail,name='health_provider_usage_detail')]
 from .workspace_preview_urls import urlpatterns as workspace_preview_patterns
 urlpatterns += workspace_preview_patterns
+
+from . import referral
+urlpatterns += [path('provider/referral-lookup/',referral.lookup,name='health_referral_lookup'),path('health-referral.js',referral.js)]
